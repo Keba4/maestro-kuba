@@ -1,0 +1,901 @@
+/* ==========================================================================
+   Maestro Kuba — Design System & Tablet Landscape Studio Layout
+   Optimized for Samsung Galaxy Tab S6 Lite (10.4" Landscape) & Yamaha P-45
+   ========================================================================== */
+
+:root {
+  /* Studio Shell Palette (Deep Charcoal & Warm Walnut Undertones) */
+  --bg-shell: hsl(215, 19%, 10%);
+  --bg-topbar: hsl(215, 18%, 13%);
+  --bg-surface-elevated: hsl(215, 16%, 17%);
+  --bg-surface-hover: hsl(215, 15%, 22%);
+  --border-subtle: hsla(210, 16%, 80%, 0.11);
+  --border-strong: hsla(210, 16%, 80%, 0.2);
+
+  /* Text on Dark Shell */
+  --text-primary: hsl(38, 25%, 95%);
+  --text-secondary: hsl(215, 12%, 70%);
+  --text-muted: hsl(215, 10%, 52%);
+
+  /* Warm Sheet Music Stage (Alabaster / Ivory Paper) */
+  --stage-bg: hsl(39, 32%, 95%);
+  --stage-bg-header: hsl(39, 26%, 91%);
+  --stage-ink: hsl(215, 24%, 15%);
+  --stage-ink-muted: hsl(215, 12%, 44%);
+  --stage-staff-line: hsla(215, 18%, 22%, 0.26);
+  --stage-barline: hsla(215, 18%, 22%, 0.2);
+
+  /* Hand & Feedback Colors (Curated HSL — Zero Purple) */
+  --rh-primary: hsl(193, 84%, 39%);
+  --rh-light: hsl(193, 78%, 90%);
+  --rh-glow: hsla(193, 84%, 45%, 0.28);
+  --rh-key-top: hsl(193, 80%, 46%);
+  --rh-key-bottom: hsl(193, 86%, 35%);
+
+  --lh-primary: hsl(25, 86%, 48%);
+  --lh-light: hsl(28, 88%, 90%);
+  --lh-glow: hsla(25, 86%, 50%, 0.28);
+  --lh-key-top: hsl(27, 88%, 54%);
+  --lh-key-bottom: hsl(23, 86%, 42%);
+
+  --ok-primary: hsl(152, 68%, 38%);
+  --ok-light: hsl(152, 60%, 88%);
+  --ok-key-top: hsl(152, 64%, 45%);
+  --ok-key-bottom: hsl(152, 72%, 33%);
+
+  --err-primary: hsl(355, 76%, 50%);
+  --err-key-top: hsl(355, 78%, 57%);
+  --err-key-bottom: hsl(355, 76%, 44%);
+
+  /* Piano Hardware Aesthetics */
+  --piano-felt: hsl(352, 58%, 26%);
+  --piano-bed: hsl(215, 22%, 8%);
+  --key-white-top: hsl(40, 33%, 98%);
+  --key-white-bottom: hsl(38, 22%, 93%);
+  --key-white-lip: hsl(36, 16%, 82%);
+  --key-black-top: hsl(215, 14%, 19%);
+  --key-black-bottom: hsl(215, 18%, 10%);
+
+  /* Typography */
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  /* Spacing & Radii */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --transition-fast: 130ms cubic-bezier(0.2, 0, 0, 1);
+  --transition-smooth: 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  background-color: var(--bg-shell);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+/* ==========================================================================
+   Main App Grid (Topbar + Middle Sheet/Timeline + Bottom Piano)
+   ========================================================================== */
+
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100dvh;
+  padding: 8px 10px 10px;
+  gap: 8px;
+}
+
+/* ==========================================================================
+   1. Top Control Bar
+   ========================================================================== */
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 48px;
+  padding: 5px 10px;
+  background: var(--bg-topbar);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  flex-wrap: wrap;
+}
+
+.topbar-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-right: 2px;
+}
+
+.brand-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: linear-gradient(145deg, hsl(38, 35%, 94%), hsl(36, 20%, 82%));
+  color: hsl(215, 24%, 12%);
+  font-weight: 800;
+  font-size: 0.8rem;
+  letter-spacing: -0.03em;
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.18);
+}
+
+.brand-title {
+  font-size: 0.92rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+/* Form Controls & Buttons */
+.control-select {
+  appearance: none;
+  max-width: 225px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  background-color: var(--bg-surface-elevated);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23b5bcc9' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 6px 26px 6px 10px;
+  font-family: var(--font-sans);
+  font-size: 0.81rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.control-select:hover,
+.control-select:focus-visible {
+  background-color: var(--bg-surface-hover);
+  border-color: var(--border-strong);
+  outline: none;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 9px;
+  background: var(--bg-surface-elevated);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-sans);
+  font-size: 0.79rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--transition-fast), transform 80ms ease, border-color var(--transition-fast);
+}
+
+.btn:hover {
+  background: var(--bg-surface-hover);
+  border-color: var(--border-strong);
+}
+
+.btn:active {
+  transform: translateY(1px);
+}
+
+.btn-icon {
+  width: 32px;
+  padding: 0;
+  font-size: 0.98rem;
+}
+
+.btn.is-active {
+  background: hsl(39, 30%, 92%);
+  color: hsl(215, 25%, 12%);
+  border-color: transparent;
+}
+
+/* Segmented Controls (Hands & Mode) */
+.segmented {
+  display: inline-flex;
+  align-items: center;
+  background: hsl(215, 20%, 9%);
+  padding: 3px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+}
+
+.segmented-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.segmented-btn:hover {
+  color: var(--text-primary);
+}
+
+.segmented-btn.is-active {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+.hand-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.hand-dot--rh {
+  background: hsl(193, 82%, 48%);
+}
+
+.hand-dot--lh {
+  background: hsl(26, 88%, 54%);
+}
+
+/* MIDI Connection Status Button */
+.midi-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 0.79rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--transition-fast);
+}
+
+.midi-pill:hover {
+  background: var(--bg-surface-hover);
+}
+
+.midi-led {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: hsl(38, 86%, 52%);
+  flex-shrink: 0;
+}
+
+.midi-pill[data-status="connected"] .midi-led {
+  background: hsl(152, 72%, 45%);
+  box-shadow: 0 0 8px hsla(152, 72%, 45%, 0.6);
+}
+
+.midi-pill[data-status="unsupported"] .midi-led,
+.midi-pill[data-status="denied"] .midi-led {
+  background: hsl(355, 75%, 54%);
+}
+
+/* ==========================================================================
+   2. Middle Sheet Music & Flowkey-Style Note Stream Stage
+   ========================================================================== */
+
+.lesson-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 42%;
+  min-height: 185px;
+  background: var(--stage-bg);
+  color: var(--stage-ink);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.stage-hud {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px;
+  background: var(--stage-bg-header);
+  border-bottom: 1px solid hsla(215, 20%, 20%, 0.1);
+  flex-wrap: wrap;
+}
+
+.prompt-strip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.prompt-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.prompt-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--stage-ink-muted);
+}
+
+.target-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.note-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 6px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  font-family: var(--font-sans);
+  transition: transform var(--transition-fast), background-color var(--transition-fast);
+}
+
+.note-chip--rh {
+  background: var(--rh-light);
+  color: hsl(193, 88%, 24%);
+}
+
+.note-chip--lh {
+  background: var(--lh-light);
+  color: hsl(24, 88%, 28%);
+}
+
+.note-chip--done {
+  background: var(--ok-light);
+  color: hsl(152, 78%, 22%);
+}
+
+.note-chip--next {
+  background: hsla(215, 16%, 20%, 0.08);
+  color: var(--stage-ink-muted);
+  font-weight: 600;
+  font-size: 0.8rem;
+}
+
+.note-chip-finger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.78);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+.stage-metrics {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--stage-ink-muted);
+}
+
+.metric-mono {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--stage-ink);
+}
+
+.progress-track {
+  width: 96px;
+  height: 6px;
+  border-radius: 99px;
+  background: hsla(215, 20%, 20%, 0.12);
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--rh-primary);
+  border-radius: 99px;
+  transition: width var(--transition-smooth);
+}
+
+/* Interactive SVG Grand Staff Viewport */
+.staff-viewport {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+}
+
+.staff-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.staff-scroll-layer {
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.staff-step-hitarea {
+  cursor: pointer;
+}
+
+.staff-note-pill {
+  transition: opacity var(--transition-fast), transform var(--transition-fast);
+}
+
+/* Completion Banner inside Stage */
+.completion-banner {
+  position: absolute;
+  inset: auto 16px 12px auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  background: hsl(215, 24%, 14%);
+  color: var(--text-primary);
+  border-radius: var(--radius-md);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
+  z-index: 10;
+}
+
+.completion-banner[hidden] {
+  display: none;
+}
+
+/* ==========================================================================
+   3. Bottom Interactive Piano Keyboard Stage
+   ========================================================================== */
+
+.keyboard-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 44%;
+  min-height: 210px;
+  max-height: 340px;
+  background: var(--piano-bed);
+  border-radius: var(--radius-md);
+  padding: 6px 8px 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+
+/* Classic Yamaha Burgundy Felt Strip above Keys */
+.piano-felt-strip {
+  width: 100%;
+  height: 5px;
+  background: linear-gradient(90deg, hsl(352, 52%, 20%), var(--piano-felt), hsl(352, 52%, 20%));
+  border-radius: 3px 3px 0 0;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.6);
+  flex-shrink: 0;
+}
+
+.piano-keys-container {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  display: flex;
+  touch-action: none;
+  overflow: hidden;
+}
+
+/* White Keys */
+.piano-key--white {
+  position: relative;
+  flex: 1 1 0;
+  height: 100%;
+  margin: 0 1px;
+  background: linear-gradient(180deg, var(--key-white-top) 0%, var(--key-white-bottom) 92%, var(--key-white-lip) 100%);
+  border-radius: 0 0 7px 7px;
+  box-shadow:
+    inset 0 -5px 0 hsla(35, 18%, 74%, 0.9),
+    0 3px 6px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding-bottom: 10px;
+  gap: 5px;
+  cursor: pointer;
+  z-index: 1;
+  transition: transform 65ms ease, background 90ms ease, box-shadow 65ms ease;
+}
+
+.piano-key--white:first-child {
+  margin-left: 0;
+}
+
+.piano-key--white:last-child {
+  margin-right: 0;
+}
+
+/* Black Keys */
+.piano-key--black {
+  position: absolute;
+  top: 0;
+  height: 61%;
+  background: linear-gradient(180deg, var(--key-black-top) 0%, var(--key-black-bottom) 88%, hsl(215, 22%, 6%) 100%);
+  border-radius: 0 0 5px 5px;
+  box-shadow:
+    inset 0 -5px 0 hsla(215, 10%, 26%, 0.45),
+    inset 1px 0 0 hsla(215, 15%, 40%, 0.2),
+    0 5px 9px rgba(0, 0, 0, 0.65);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding-bottom: 8px;
+  gap: 4px;
+  cursor: pointer;
+  z-index: 3;
+  transition: transform 65ms ease, background 90ms ease, box-shadow 65ms ease;
+}
+
+/* Middle C (C4) Reference Pill on Bottom Label (never overlaps C#4 black key) */
+.piano-key--middle-c .key-label--octave-c {
+  background: hsla(215, 18%, 20%, 0.11);
+  color: hsl(215, 24%, 24%);
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.piano-key--middle-c.is-target-rh .key-label--octave-c,
+.piano-key--middle-c.is-target-lh .key-label--octave-c,
+.piano-key--middle-c.is-satisfied .key-label--octave-c,
+.piano-key--middle-c.is-wrong .key-label--octave-c {
+  background: rgba(0, 0, 0, 0.22);
+  color: #ffffff;
+}
+
+/* Key Note Labels */
+.key-label {
+  font-family: var(--font-sans);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: hsl(215, 14%, 44%);
+  pointer-events: none;
+  line-height: 1;
+}
+
+.piano-key--black .key-label {
+  color: hsla(38, 25%, 92%, 0.72);
+  font-size: 0.66rem;
+}
+
+.hide-key-labels .key-label:not(.key-label--octave-c) {
+  opacity: 0;
+}
+
+.piano-keys-container.is-88-keys .key-label:not(.key-label--octave-c) {
+  display: none;
+}
+
+.piano-keys-container.is-88-keys .piano-key--middle-c::before {
+  display: none;
+}
+
+/* Finger Number Badge on Target Keys */
+.key-finger {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.95);
+  color: hsl(215, 28%, 13%);
+  font-family: var(--font-mono);
+  font-size: 0.88rem;
+  font-weight: 800;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+}
+
+.piano-key--black .key-finger {
+  width: 21px;
+  height: 21px;
+  font-size: 0.76rem;
+}
+
+.piano-keys-container.is-88-keys .key-finger {
+  width: 15px;
+  height: 15px;
+  font-size: 0.62rem;
+}
+
+/* Next-Step ("Příští klávesa") Ghost Preview Dot */
+.key-next-dot {
+  display: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  pointer-events: none;
+  margin-bottom: 2px;
+}
+
+.piano-key.is-next-rh .key-next-dot {
+  display: block;
+  background: hsla(193, 84%, 42%, 0.55);
+  box-shadow: 0 0 0 3px hsla(193, 84%, 42%, 0.18);
+}
+
+.piano-key.is-next-lh .key-next-dot {
+  display: block;
+  background: hsla(25, 86%, 50%, 0.55);
+  box-shadow: 0 0 0 3px hsla(25, 86%, 50%, 0.18);
+}
+
+/* Target Key Highlight: Right Hand (Ocean Teal) */
+.piano-key--white.is-target-rh {
+  background: linear-gradient(180deg, hsl(193, 76%, 88%) 0%, var(--rh-key-top) 52%, var(--rh-key-bottom) 100%);
+  box-shadow:
+    inset 0 -5px 0 hsl(193, 90%, 25%),
+    0 4px 12px var(--rh-glow);
+}
+
+.piano-key--black.is-target-rh {
+  background: linear-gradient(180deg, var(--rh-key-top) 0%, var(--rh-key-bottom) 100%);
+  box-shadow:
+    inset 0 -4px 0 hsl(193, 92%, 22%),
+    0 5px 12px rgba(0, 0, 0, 0.65);
+}
+
+/* Target Key Highlight: Left Hand (Warm Amber) */
+.piano-key--white.is-target-lh {
+  background: linear-gradient(180deg, hsl(28, 88%, 88%) 0%, var(--lh-key-top) 52%, var(--lh-key-bottom) 100%);
+  box-shadow:
+    inset 0 -5px 0 hsl(22, 90%, 28%),
+    0 4px 12px var(--lh-glow);
+}
+
+.piano-key--black.is-target-lh {
+  background: linear-gradient(180deg, var(--lh-key-top) 0%, var(--lh-key-bottom) 100%);
+  box-shadow:
+    inset 0 -4px 0 hsl(22, 92%, 24%),
+    0 5px 12px rgba(0, 0, 0, 0.65);
+}
+
+.piano-key.is-target-rh .key-label,
+.piano-key.is-target-lh .key-label,
+.piano-key.is-satisfied .key-label,
+.piano-key.is-wrong .key-label {
+  color: #ffffff;
+  opacity: 1 !important;
+}
+
+.piano-key.is-target-rh .key-finger,
+.piano-key.is-target-lh .key-finger,
+.piano-key.is-satisfied .key-finger {
+  display: inline-flex;
+}
+
+/* Physically Pressed Key & Satisfied Chord Note (Emerald) */
+.piano-key.is-pressed {
+  transform: translateY(3px);
+}
+
+.piano-key--white.is-pressed:not(.is-target-rh):not(.is-target-lh):not(.is-wrong):not(.is-satisfied) {
+  background: linear-gradient(180deg, hsl(38, 22%, 90%) 0%, hsl(38, 18%, 82%) 100%);
+  box-shadow: inset 0 -2px 0 hsla(35, 18%, 68%, 0.9), 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+.piano-key--black.is-pressed:not(.is-target-rh):not(.is-target-lh):not(.is-wrong):not(.is-satisfied) {
+  background: linear-gradient(180deg, hsl(215, 14%, 28%) 0%, hsl(215, 16%, 16%) 100%);
+}
+
+.piano-key--white.is-satisfied,
+.piano-key--black.is-satisfied {
+  background: linear-gradient(180deg, var(--ok-key-top) 0%, var(--ok-key-bottom) 100%);
+  box-shadow: inset 0 -3px 0 hsl(152, 80%, 22%), 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+/* Wrong Key Pressed (Warm Crimson Flash) */
+.piano-key--white.is-wrong,
+.piano-key--black.is-wrong {
+  background: linear-gradient(180deg, var(--err-key-top) 0%, var(--err-key-bottom) 100%);
+  box-shadow: inset 0 -3px 0 hsl(355, 82%, 28%), 0 2px 10px rgba(0, 0, 0, 0.45);
+}
+
+/* ==========================================================================
+   4. MIDI & Yamaha P-45 Diagnostics Modal
+   ========================================================================== */
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(8, 11, 16, 0.68);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 50;
+}
+
+.modal-backdrop[hidden] {
+  display: none;
+}
+
+.modal-card {
+  width: 100%;
+  max-width: 540px;
+  background: var(--bg-topbar);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  padding: 20px 22px;
+  box-shadow: 0 22px 50px rgba(0, 0, 0, 0.55);
+  color: var(--text-primary);
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.modal-title {
+  font-size: 1.08rem;
+  font-weight: 700;
+}
+
+.midi-monitor-box {
+  background: hsl(215, 22%, 9%);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  margin: 12px 0;
+}
+
+.midi-monitor-label {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.midi-monitor-value {
+  font-family: var(--font-mono);
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: hsl(152, 68%, 62%);
+}
+
+.device-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0 14px;
+}
+
+.device-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-elevated);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.tips-list {
+  padding-left: 18px;
+  font-size: 0.83rem;
+  color: var(--text-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 16px;
+}
+
+.modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+/* ==========================================================================
+   Responsive Adjustments for Compact Landscape Screens
+   ========================================================================== */
+
+@media (max-width: 1220px) {
+  .brand-title {
+    display: none;
+  }
+}
+
+@media (max-width: 960px) {
+  .topbar {
+    padding: 5px 8px;
+    gap: 5px;
+  }
+  .control-select {
+    max-width: 175px;
+  }
+  .btn,
+  .midi-pill,
+  .control-select {
+    height: 32px;
+    font-size: 0.77rem;
+  }
+}
+
+@media (max-height: 620px) {
+  .app-shell {
+    padding: 5px 8px 6px;
+    gap: 6px;
+  }
+  .stage-hud {
+    padding: 5px 12px;
+  }
+  .keyboard-stage {
+    min-height: 175px;
+  }
+}

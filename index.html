@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#151920" />
+  <meta name="description" content="Maestro Kuba — interaktivní výuka hry na digitální piano Yamaha P-45 ve stylu Wait Mode pro Android tablet." />
+  <title>Maestro Kuba — Interaktivní výuka klavíru</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23151920'/%3E%3Crect x='4' y='5' width='7' height='22' rx='2' fill='%23f7f4ee'/%3E%3Crect x='12.5' y='5' width='7' height='22' rx='2' fill='%23f7f4ee'/%3E%3Crect x='21' y='5' width='7' height='22' rx='2' fill='%231296b8'/%3E%3Crect x='9' y='5' width='4.5' height='13' rx='1.5' fill='%231d222b'/%3E%3Crect x='18' y='5' width='4.5' height='13' rx='1.5' fill='%231d222b'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 1. Top Control Bar -->
+    <header class="topbar" id="topbar">
+      <div class="topbar-group">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">MK</span>
+          <h1 class="brand-title">Maestro Kuba</h1>
+        </div>
+
+        <label class="sr-only" for="song-select" hidden>Výběr skladby</label>
+        <select id="song-select" class="control-select" aria-label="Výběr zkušební skladby"></select>
+      </div>
+
+      <div class="topbar-group">
+        <button id="btn-restart" class="btn" type="button" title="Začít skladbu od začátku">
+          ↺ Restart
+        </button>
+        <button id="btn-prev-step" class="btn btn-icon" type="button" title="Předchozí krok" aria-label="Předchozí krok">
+          ‹
+        </button>
+        <button id="btn-next-step" class="btn btn-icon" type="button" title="Další krok" aria-label="Další krok">
+          ›
+        </button>
+
+        <div class="segmented" role="group" aria-label="Režim výuky">
+          <button id="mode-wait" class="segmented-btn is-active" type="button">Čekat na mě</button>
+          <button id="mode-free" class="segmented-btn" type="button">Volná hra</button>
+        </div>
+
+        <div class="segmented" role="group" aria-label="Výběr rukou">
+          <button id="hand-both" class="segmented-btn is-active" type="button">
+            Obě
+          </button>
+          <button id="hand-right" class="segmented-btn" type="button">
+            <span class="hand-dot hand-dot--rh" aria-hidden="true"></span>Pravá
+          </button>
+          <button id="hand-left" class="segmented-btn" type="button">
+            <span class="hand-dot hand-dot--lh" aria-hidden="true"></span>Levá
+          </button>
+        </div>
+      </div>
+
+      <div class="topbar-group">
+        <button id="btn-toggle-labels" class="btn is-active" type="button" title="Zobrazit názvy tónů na klávesách">
+          Názvy tónů
+        </button>
+        <button id="btn-toggle-range" class="btn" type="button" title="Přepnout mezi rozsahem skladby a celými 88 klávesami Yamaha P-45">
+          88 kláves
+        </button>
+        <button id="btn-toggle-sound" class="btn is-active" type="button" title="Zvuk při kliknutí na obrazovce">
+          🔊 Zvuk
+        </button>
+
+        <button id="btn-midi-status" class="midi-pill" type="button" data-status="searching">
+          <span class="midi-led" aria-hidden="true"></span>
+          <span id="midi-status-text">Připojit piano</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 2. Middle Sheet Music & Flowkey-Style Note Timeline Stage -->
+    <main class="lesson-stage" id="lesson-stage">
+      <div class="stage-hud">
+        <div class="prompt-strip" id="prompt-strip">
+          <div class="prompt-group">
+            <span class="prompt-label" id="prompt-now-label">Teď zmáčkni:</span>
+            <div class="target-chips" id="current-target-chips"></div>
+          </div>
+          <div class="prompt-group" id="next-prompt-group">
+            <span class="prompt-label">Příští:</span>
+            <div class="target-chips" id="next-target-chips"></div>
+          </div>
+        </div>
+
+        <div class="stage-metrics">
+          <span>Takt <strong class="metric-mono" id="metric-measure">1 / 1</strong></span>
+          <span>Krok <strong class="metric-mono" id="metric-step">1 / 1</strong></span>
+          <span>Přesnost <strong class="metric-mono" id="metric-accuracy">100 %</strong></span>
+          <div class="progress-track" aria-hidden="true">
+            <div class="progress-fill" id="progress-fill"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="staff-viewport" id="staff-viewport">
+        <svg id="staff-svg" class="staff-svg" preserveAspectRatio="xMinYMid meet" aria-label="Notová osnova a přehled nadcházejících tónů"></svg>
+      </div>
+
+      <div class="completion-banner" id="completion-banner" hidden>
+        <div>
+          <strong>Skvělá práce! Skladba dohrána.</strong>
+          <span id="completion-summary" style="margin-left: 8px; opacity: 0.85;"></span>
+        </div>
+        <button id="btn-play-again" class="btn is-active" type="button">Hrát znovu</button>
+      </div>
+    </main>
+
+    <!-- 3. Bottom Interactive Piano Keyboard -->
+    <section class="keyboard-stage" aria-label="Klaviatura piana">
+      <div class="piano-felt-strip" aria-hidden="true"></div>
+      <div id="piano-keys" class="piano-keys-container"></div>
+    </section>
+  </div>
+
+  <!-- 4. USB MIDI & Yamaha P-45 Diagnostic Modal -->
+  <div id="midi-modal" class="modal-backdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="midi-modal-title">
+      <div class="modal-header">
+        <h2 class="modal-title" id="midi-modal-title">Připojení piana Yamaha P-45 (USB MIDI)</h2>
+        <button id="btn-close-midi-modal" class="btn btn-icon" type="button" aria-label="Zavřít">✕</button>
+      </div>
+
+      <p id="midi-modal-desc" style="font-size: 0.88rem; color: var(--text-secondary);">
+        Propoj Yamaha P-45 (konektor USB TO HOST vzadu) přes redukci USB-C do svého tabletu Samsung Galaxy Tab S6 Lite.
+      </p>
+
+      <ul id="midi-device-list" class="device-list"></ul>
+
+      <div class="midi-monitor-box">
+        <div class="midi-monitor-label">Živý test signálu z piana / klaviatury</div>
+        <div class="midi-monitor-value" id="midi-last-event">Zatím nestisknuta žádná klávesa…</div>
+      </div>
+
+      <ul class="tips-list">
+        <li>Otevři aplikaci v prohlížeči <strong>Google Chrome</strong> na tabletu a povol přístup k zařízením MIDI.</li>
+        <li>Yamaha P-45 se v systému obvykle hlásí jako <strong>Digital Piano</strong> nebo <strong>Yamaha</strong>.</li>
+        <li>Zvuk při hraní přes USB vychází přímo z reproduktorů tvého piana (tablet zvuk nedubluje, pokud nezapneš volbu níže).</li>
+      </ul>
+
+      <div class="modal-actions">
+        <button id="btn-toggle-midi-audio" class="btn" type="button">Zvuk z tabletu i pro USB MIDI: VYP</button>
+        <button id="btn-retry-midi" class="btn" type="button">Znovu vyhledat MIDI</button>
+        <button id="btn-done-midi-modal" class="btn is-active" type="button">Hotovo</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
