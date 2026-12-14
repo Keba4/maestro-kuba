@@ -114,9 +114,9 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  min-height: 48px;
-  padding: 5px 10px;
+  gap: 5px;
+  min-height: 46px;
+  padding: 5px 8px;
   background: var(--bg-topbar);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
@@ -127,7 +127,7 @@ body {
 .topbar-group {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 
 .brand {
@@ -163,30 +163,30 @@ body {
 /* Form Controls & Buttons */
 .control-select {
   appearance: none;
-  max-width: 195px;
+  max-width: 170px;
   text-overflow: ellipsis;
   white-space: nowrap;
   overflow: hidden;
   background-color: var(--bg-surface-elevated);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23b5bcc9' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
-  background-position: right 8px center;
+  background-position: right 7px center;
   color: var(--text-primary);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
-  padding: 6px 25px 6px 9px;
+  padding: 6px 22px 6px 8px;
   font-family: var(--font-sans);
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   font-weight: 600;
   cursor: pointer;
   transition: background-color var(--transition-fast), border-color var(--transition-fast);
 }
 
 .control-select--compact {
-  max-width: 76px;
-  padding: 6px 22px 6px 8px;
+  max-width: 72px;
+  padding: 6px 20px 6px 7px;
   font-family: var(--font-mono);
-  font-size: 0.77rem;
+  font-size: 0.75rem;
 }
 
 .control-select:hover,
@@ -200,15 +200,15 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  height: 34px;
-  padding: 0 9px;
+  gap: 4px;
+  height: 33px;
+  padding: 0 8px;
   background: var(--bg-surface-elevated);
   color: var(--text-primary);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
   font-family: var(--font-sans);
-  font-size: 0.79rem;
+  font-size: 0.78rem;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -613,8 +613,12 @@ body {
   cursor: pointer;
 }
 
-.staff-note-pill {
-  transition: opacity var(--transition-fast), transform var(--transition-fast);
+.staff-note-group {
+  transition: opacity var(--transition-fast);
+}
+
+.hide-note-hints .staff-note-hint {
+  display: none;
 }
 
 /* Completion Banner inside Stage */

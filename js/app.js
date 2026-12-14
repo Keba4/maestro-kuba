@@ -1,9 +1,9 @@
-import { DEMO_SONGS } from './songs.js';
-import { computeKeyboardRange, midiToNoteInfo } from './music.js';
-import { PianoAudio } from './audio.js';
-import { MidiController } from './midi.js';
-import { PianoKeyboard } from './piano.js';
-import { StaffRenderer } from './staff.js';
+import { DEMO_SONGS } from './songs.js?v=3';
+import { computeKeyboardRange, midiToNoteInfo } from './music.js?v=3';
+import { PianoAudio } from './audio.js?v=3';
+import { MidiController } from './midi.js?v=3';
+import { PianoKeyboard } from './piano.js?v=3';
+import { StaffRenderer } from './staff.js?v=3';
 
 class MaestroKubaApp {
   constructor() {
@@ -14,12 +14,13 @@ class MaestroKubaApp {
     this.handFilter = 'both'; // 'both' | 'right' | 'left'
     this.full88Keys = false;
     this.showLabels = true;
+    this.showNoteHints = true;
 
     // Automatic Demo Playback State
     this.isPlaying = false;
     this.tempoFactor = 1.0;
     this.playTimer = null;
-    this.releaseTimers = [];
+    this.releaseTimers = new Map(); // midi -> timeoutId
     this.playbackPressedMidis = new Set();
 
     // A-B Loop State
@@ -50,6 +51,7 @@ class MaestroKubaApp {
       handBoth: document.getElementById('hand-both'),
       handRight: document.getElementById('hand-right'),
       handLeft: document.getElementById('hand-left'),
+      btnToggleNoteHints: document.getElementById('btn-toggle-note-hints'),
       btnToggleLabels: document.getElementById('btn-toggle-labels'),
       btnToggleRange: document.getElementById('btn-toggle-range'),
       btnToggleSound: document.getElementById('btn-toggle-sound'),
@@ -84,12 +86,25 @@ class MaestroKubaApp {
       btnCloseMidiModal: document.getElementById('btn-close-midi-modal'),
       btnDoneMidiModal: document.getElementById('btn-done-midi-modal'),
       btnRetryMidi: document.getElementById('btn-retry-midi'),
+      btnToggleMidiOut: document.getElementById('btn-toggle-midi-out'),
       btnToggleMidiAudio: document.getElementById('btn-toggle-midi-audio'),
       midiDeviceList: document.getElementById('midi-device-list'),
       midiLastEvent: document.getElementById('midi-last-event'),
+      pianoSampleStatus: document.getElementById('piano-sample-status'),
     };
 
-    this.audio = new PianoAudio();
+    this.audio = new PianoAudio({
+      onLoadChange: ({ loaded, total, ready }) => {
+        if (this.dom.pianoSampleStatus) {
+          this.dom.pianoSampleStatus.textContent =
+            loaded >= total
+              ? `Koncertní křídlo Yamaha C5 připraveno (${loaded}/${total} vzorků)`
+              : ready
+              ? `Koncertní křídlo Yamaha C5 aktivní (načítám okraje ${loaded}/${total}…)`
+              : `Načítám křídlo Yamaha C5 (${loaded}/${total})…`;
+        }
+      },
+    });
 
     this.keyboard = new PianoKeyboard(this.dom.pianoContainer, {
       onKeyPress: (midi, velocity, source) => this.handleNoteOn(midi, velocity, source),
@@ -122,7 +137,12 @@ class MaestroKubaApp {
     this.midi.init();
 
     window.addEventListener('resize', () => {
-      this.staff.renderSong(this.currentSong.steps, this.handFilter, this.loop);
+      this.staff.renderSong(
+        this.currentSong.steps,
+        this.handFilter,
+        this.loop,
+        this.currentSong.timeSignature
+      );
       this.staff.setCurrentStep(this.currentStepIndex, false);
     });
   }
@@ -132,7 +152,6 @@ class MaestroKubaApp {
       this.loadSong(e.target.value);
     });
 
-    // Play / Pause & Tempo
     this.dom.btnPlay.addEventListener('click', () => this.togglePlayback());
     this.dom.tempoSelect.addEventListener('change', (e) => {
       this.tempoFactor = Number(e.target.value) || 1.0;
@@ -163,6 +182,14 @@ class MaestroKubaApp {
     this.dom.loopFromMeasure.addEventListener('change', () => this.applyMeasureLoopSelection('from'));
     this.dom.loopToMeasure.addEventListener('change', () => this.applyMeasureLoopSelection('to'));
 
+    if (this.dom.btnToggleNoteHints) {
+      this.dom.btnToggleNoteHints.addEventListener('click', () => {
+        this.showNoteHints = !this.showNoteHints;
+        this.dom.btnToggleNoteHints.classList.toggle('is-active', this.showNoteHints);
+        this.staff.setShowNoteHints(this.showNoteHints);
+      });
+    }
+
     this.dom.btnToggleLabels.addEventListener('click', () => {
       this.showLabels = !this.showLabels;
       this.dom.btnToggleLabels.classList.toggle('is-active', this.showLabels);
@@ -172,7 +199,7 @@ class MaestroKubaApp {
     this.dom.btnToggleRange.addEventListener('click', () => {
       this.full88Keys = !this.full88Keys;
       this.dom.btnToggleRange.classList.toggle('is-active', this.full88Keys);
-      this.dom.btnToggleRange.textContent = this.full88Keys ? 'Rozsah skladby' : '88 kláves';
+      this.dom.btnToggleRange.textContent = this.full88Keys ? 'Rozsah' : '88 kl.';
       this.refreshKeyboardRange();
       this.syncLessonUI();
     });
@@ -204,10 +231,20 @@ class MaestroKubaApp {
       this.midi.init();
     });
 
+    if (this.dom.btnToggleMidiOut) {
+      this.dom.btnToggleMidiOut.addEventListener('click', () => {
+        this.midi.sendPlaybackToPiano = !this.midi.sendPlaybackToPiano;
+        this.dom.btnToggleMidiOut.classList.toggle('is-active', this.midi.sendPlaybackToPiano);
+        this.dom.btnToggleMidiOut.textContent = `Přehrávat ukázku do piana přes USB: ${
+          this.midi.sendPlaybackToPiano ? 'ZAP' : 'VYP'
+        }`;
+      });
+    }
+
     this.dom.btnToggleMidiAudio.addEventListener('click', () => {
       this.audio.playOnMidiInput = !this.audio.playOnMidiInput;
       this.dom.btnToggleMidiAudio.classList.toggle('is-active', this.audio.playOnMidiInput);
-      this.dom.btnToggleMidiAudio.textContent = `Zvuk z tabletu i pro USB MIDI: ${
+      this.dom.btnToggleMidiAudio.textContent = `Zvuk z tabletu i při mačkání USB MIDI: ${
         this.audio.playOnMidiInput ? 'ZAP' : 'VYP'
       }`;
     });
@@ -219,7 +256,6 @@ class MaestroKubaApp {
     this.stopPlayback();
     this.currentSong = found;
 
-    // Reset Loop to a natural default range (Takt 1–2) disabled initially
     const measures = this.getUniqueMeasures();
     const defaultToMeasure = measures.length >= 2 ? measures[1] : measures[0];
     const bounds = this.measureRangeToStepBounds(measures[0], defaultToMeasure);
@@ -234,7 +270,12 @@ class MaestroKubaApp {
 
     this.populateMeasureSelects(measures, measures[0], defaultToMeasure);
     this.refreshKeyboardRange();
-    this.staff.renderSong(this.currentSong.steps, this.handFilter, this.loop);
+    this.staff.renderSong(
+      this.currentSong.steps,
+      this.handFilter,
+      this.loop,
+      this.currentSong.timeSignature
+    );
     this.restartLesson();
   }
 
@@ -285,7 +326,7 @@ class MaestroKubaApp {
   }
 
   // ==========================================================================
-  // Automatic Song Playback (Play / Pause + Tempo)
+  // Automatic Song Playback (Salamander Grand Piano + Yamaha P-45 USB MIDI Out)
   // ==========================================================================
 
   togglePlayback() {
@@ -318,8 +359,6 @@ class MaestroKubaApp {
     }
 
     const { minStep, maxStep } = this.getActiveBounds();
-
-    // Verify selected hand actually has notes in active range
     if (this.findNextPlayableStepIndex(minStep, 1, maxStep) === -1) {
       this.syncLessonUI();
       return;
@@ -342,16 +381,17 @@ class MaestroKubaApp {
       clearTimeout(this.playTimer);
       this.playTimer = null;
     }
-    for (const t of this.releaseTimers) {
+    for (const t of this.releaseTimers.values()) {
       clearTimeout(t);
     }
-    this.releaseTimers = [];
+    this.releaseTimers.clear();
 
     for (const midi of this.playbackPressedMidis) {
       this.keyboard.setKeyPressed(midi, false);
     }
     this.playbackPressedMidis.clear();
-    this.audio.stopAll();
+    this.audio.stopAll?.();
+    this.midi.stopAllNotes?.();
 
     if (this.isPlaying) {
       this.isPlaying = false;
@@ -383,22 +423,47 @@ class MaestroKubaApp {
     this.syncLessonUI();
 
     const activeNotes = this.getActiveNotesForStep(this.currentStepIndex);
-    const beats = step.beats || 1;
+    const stepBeats = step.beats || 1;
     const bpm = this.currentSong.bpm || 96;
-    const stepMs = Math.max(120, Math.round(((beats * 60) / (bpm * this.tempoFactor)) * 1000));
-    const gateMs = Math.max(75, Math.round(stepMs * 0.84));
+    const msPerBeat = (60 / (bpm * this.tempoFactor)) * 1000;
+    const stepMs = Math.max(115, Math.round(stepBeats * msPerBeat));
+
+    const routeToHardwarePiano = Boolean(this.midi.hasActivePianoOutput?.());
 
     for (const note of activeNotes) {
+      // Cancel any pending release on this exact key before re-striking
+      const prevTimer = this.releaseTimers.get(note.midi);
+      if (prevTimer) {
+        clearTimeout(prevTimer);
+        this.releaseTimers.delete(note.midi);
+      }
+
+      const noteBeats = note.beats ?? stepBeats;
+      const noteDurationMs = Math.max(115, Math.round(noteBeats * msPerBeat));
+      const gateMs = Math.max(75, Math.round(noteDurationMs * 0.88));
+      const velocity = note.hand === 'left' ? 76 : 92;
+
       this.keyboard.setKeyPressed(note.midi, true);
       this.playbackPressedMidis.add(note.midi);
-      this.audio.noteOn(note.midi, 90, 'playback');
+
+      if (routeToHardwarePiano) {
+        this.midi.sendNoteOn?.(note.midi, velocity);
+      } else {
+        this.audio.noteOn(note.midi, velocity, 'playback');
+      }
 
       const relTimer = setTimeout(() => {
+        this.releaseTimers.delete(note.midi);
         this.keyboard.setKeyPressed(note.midi, false);
         this.playbackPressedMidis.delete(note.midi);
-        this.audio.noteOff(note.midi);
+        if (routeToHardwarePiano) {
+          this.midi.sendNoteOff?.(note.midi);
+        } else {
+          this.audio.noteOff(note.midi);
+        }
       }, gateMs);
-      this.releaseTimers.push(relTimer);
+
+      this.releaseTimers.set(note.midi, relTimer);
     }
 
     this.playTimer = setTimeout(() => {
@@ -513,7 +578,6 @@ class MaestroKubaApp {
       this.loop.tempA = null;
       this.loop.iterations = 0;
 
-      // Sync measure selects to enclosing measures
       const mStart = this.currentSong.steps[this.loop.startStep]?.measure;
       const mEnd = this.currentSong.steps[this.loop.endStep]?.measure;
       if (mStart) this.dom.loopFromMeasure.value = String(mStart);
@@ -558,7 +622,12 @@ class MaestroKubaApp {
     this.dom.handLeft.classList.toggle('is-active', hand === 'left');
 
     this.satisfiedMidis.clear();
-    this.staff.renderSong(this.currentSong.steps, this.handFilter, this.loop);
+    this.staff.renderSong(
+      this.currentSong.steps,
+      this.handFilter,
+      this.loop,
+      this.currentSong.timeSignature
+    );
 
     if (!this.isPlaying) {
       const { minStep, maxStep } = this.getActiveBounds();
@@ -608,8 +677,6 @@ class MaestroKubaApp {
   }
 
   jumpToStep(stepIndex) {
-    // If tapped outside active loop, expand/disable loop only if user wants to play outside;
-    // better: if outside active loop, disable loop so jumping anywhere always works immediately!
     if (this.loop.enabled && (stepIndex < this.loop.startStep || stepIndex > this.loop.endStep)) {
       this.loop.enabled = false;
       this.staff.updateLoopState(this.loop);
@@ -645,8 +712,6 @@ class MaestroKubaApp {
   }
 
   handleNoteOn(midi, velocity = 90, source = 'screen', deviceName = 'Obrazovka') {
-    // If automatic demo playback is running and the user presses a key on piano/screen,
-    // pause automatic playback so they can immediately play in Wait Mode!
     if (this.isPlaying) {
       this.stopPlayback();
     }
@@ -697,7 +762,6 @@ class MaestroKubaApp {
     this.satisfiedMidis.clear();
 
     if (nextIdx === -1) {
-      // If Loop A-B is active, wrap seamlessly back to point A!
       if (this.loop.enabled) {
         const loopFirst = this.findNextPlayableStepIndex(minStep, 1, maxStep);
         if (loopFirst !== -1) {
@@ -708,7 +772,6 @@ class MaestroKubaApp {
         }
       }
 
-      // Otherwise full song finished!
       this.isFinished = true;
       this.keyboard.updateLessonHighlights({
         currentTargets: [],
@@ -880,7 +943,7 @@ class MaestroKubaApp {
     });
   }
 
-  renderMidiState({ status, devices, label }) {
+  renderMidiState({ status, devices, hasOutput, label }) {
     this.dom.btnMidiStatus.dataset.status = status;
     this.dom.midiStatusText.textContent = label;
 
@@ -889,13 +952,14 @@ class MaestroKubaApp {
       const li = document.createElement('li');
       li.className = 'device-item';
       li.innerHTML =
-        '<span>Žádné USB MIDI piano zatím není detekováno</span><span style="color: var(--text-muted);">Hraj dotykem / myší</span>';
+        '<span>Žádné USB MIDI piano není připojeno</span><span style="color: var(--text-muted);">Hraje křídlo Yamaha C5 z tabletu/PC</span>';
       this.dom.midiDeviceList.appendChild(li);
     } else {
       for (const dev of devices) {
+        const outBadge = hasOutput ? 'Vstup + Výstup (přehrávání do piana)' : 'Připojeno';
         const li = document.createElement('li');
         li.className = 'device-item';
-        li.innerHTML = `<span>🎹 ${dev.name}</span><span style="color: hsl(152, 68%, 55%);">Připojeno</span>`;
+        li.innerHTML = `<span>🎹 ${dev.name}</span><span style="color: hsl(152, 68%, 55%);">${outBadge}</span>`;
         this.dom.midiDeviceList.appendChild(li);
       }
     }

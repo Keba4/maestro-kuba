@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/styles.css" />
+  <link rel="stylesheet" href="./css/styles.css?v=3" />
 </head>
 <body>
   <div class="app-shell">
@@ -50,8 +50,8 @@
         </button>
 
         <div class="segmented" role="group" aria-label="Režim výuky">
-          <button id="mode-wait" class="segmented-btn is-active" type="button">Čekat na mě</button>
-          <button id="mode-free" class="segmented-btn" type="button">Volná hra</button>
+          <button id="mode-wait" class="segmented-btn is-active" type="button">Čekat</button>
+          <button id="mode-free" class="segmented-btn" type="button">Volná</button>
         </div>
       </div>
 
@@ -68,13 +68,16 @@
           </button>
         </div>
 
+        <button id="btn-toggle-note-hints" class="btn is-active" type="button" title="Zobrazit nebo skrýt nápovědu tónu a prstu u not v osnově">
+          Popisky
+        </button>
         <button id="btn-toggle-labels" class="btn is-active" type="button" title="Zobrazit názvy tónů na klávesách">
-          Tóny
+          Klávesy
         </button>
         <button id="btn-toggle-range" class="btn" type="button" title="Přepnout mezi rozsahem skladby a celými 88 klávesami Yamaha P-45">
-          88 kláves
+          88 kl.
         </button>
-        <button id="btn-toggle-sound" class="btn btn-icon is-active" type="button" title="Zvuk při kliknutí na obrazovce" aria-label="Přepnout zvuk">
+        <button id="btn-toggle-sound" class="btn btn-icon is-active" type="button" title="Zvuk koncertního křídla Yamaha C5" aria-label="Přepnout zvuk">
           🔊
         </button>
 
@@ -150,35 +153,38 @@
   <div id="midi-modal" class="modal-backdrop" hidden>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="midi-modal-title">
       <div class="modal-header">
-        <h2 class="modal-title" id="midi-modal-title">Připojení piana Yamaha P-45 (USB MIDI)</h2>
+        <h2 class="modal-title" id="midi-modal-title">Zvuk křídla &amp; USB MIDI (Yamaha P-45)</h2>
         <button id="btn-close-midi-modal" class="btn btn-icon" type="button" aria-label="Zavřít">✕</button>
       </div>
 
       <p id="midi-modal-desc" style="font-size: 0.88rem; color: var(--text-secondary);">
-        Propoj Yamaha P-45 (konektor USB TO HOST vzadu) přes redukci USB-C do svého tabletu Samsung Galaxy Tab S6 Lite.
+        Propoj Yamaha P-45 (USB TO HOST) přes USB-C redukci do tabletu Samsung Galaxy Tab S6 Lite.
       </p>
 
       <ul id="midi-device-list" class="device-list"></ul>
 
       <div class="midi-monitor-box">
-        <div class="midi-monitor-label">Živý test signálu z piana / klaviatury</div>
+        <div class="midi-monitor-label">Zvuková banka &amp; živý MIDI signál</div>
+        <div id="piano-sample-status" style="font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 4px;">
+          Načítám koncertní křídlo Yamaha C5…
+        </div>
         <div class="midi-monitor-value" id="midi-last-event">Zatím nestisknuta žádná klávesa…</div>
       </div>
 
       <ul class="tips-list">
-        <li>Otevři aplikaci v prohlížeči <strong>Google Chrome</strong> na tabletu a povol přístup k zařízením MIDI.</li>
-        <li>Yamaha P-45 se v systému obvykle hlásí jako <strong>Digital Piano</strong> nebo <strong>Yamaha</strong>.</li>
-        <li>Zvuk při hraní přes USB vychází přímo z reproduktorů tvého piana (tablet zvuk nedubluje, pokud nezapneš volbu níže).</li>
+        <li>Bez připojeného kabelu hraje studiově nasamplované koncertní křídlo <strong>Yamaha C5 (Salamander Grand Piano)</strong>.</li>
+        <li>S připojenou <strong>Yamahou P-45</strong> posílá tlačítko <strong>▶ Přehrát</strong> tóny po USB kabelu přímo do reproduktorů tvého piana!</li>
       </ul>
 
-      <div class="modal-actions">
-        <button id="btn-toggle-midi-audio" class="btn" type="button">Zvuk z tabletu i pro USB MIDI: VYP</button>
-        <button id="btn-retry-midi" class="btn" type="button">Znovu vyhledat MIDI</button>
+      <div class="modal-actions" style="flex-wrap: wrap;">
+        <button id="btn-toggle-midi-out" class="btn is-active" type="button">Přehrávat ukázku do piana přes USB: ZAP</button>
+        <button id="btn-toggle-midi-audio" class="btn" type="button">Zvuk z tabletu i při mačkání USB MIDI: VYP</button>
+        <button id="btn-retry-midi" class="btn" type="button">Vyhledat MIDI</button>
         <button id="btn-done-midi-modal" class="btn is-active" type="button">Hotovo</button>
       </div>
     </div>
   </div>
 
-  <script type="module" src="./js/app.js"></script>
+  <script type="module" src="./js/app.js?v=3"></script>
 </body>
 </html>

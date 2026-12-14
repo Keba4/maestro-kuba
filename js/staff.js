@@ -1,12 +1,15 @@
-import { midiToNoteInfo } from './music.js';
+import { midiToNoteInfo } from './music.js?v=3';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const VIEW_HEIGHT = 224;
-const HALF_SPACE = 6.5;
-const TREBLE_C4_Y = 104;
-const BASS_C4_Y = 128;
-const PLAYHEAD_X = 158;
-const STEP_SPACING = 78;
+const VIEW_HEIGHT = 236;
+const HALF_SPACE = 6.8;
+const TREBLE_C4_Y = 109;
+const BASS_C4_Y = 135;
+const PLAYHEAD_X = 172;
+
+const COLOR_RH = 'hsl(193, 84%, 37%)';
+const COLOR_LH = 'hsl(25, 86%, 46%)';
+const PAPER_BG = 'hsl(39, 32%, 95%)';
 
 function svgEl(tag, attrs = {}) {
   const el = document.createElementNS(SVG_NS, tag);
@@ -17,8 +20,43 @@ function svgEl(tag, attrs = {}) {
 }
 
 /**
- * Renders an interactive Flowkey-style scrolling Grand Staff (Treble + Bass)
- * with A-B Loop brackets, touch/mouse horizontal panning, and clickable steps.
+ * Classifies quarter-note beat duration into classical music engraving symbols:
+ * whole (celá = 4), half (půlová = 2), quarter (čtvrťová = 1), eighth (osmina = 0.5), sixteenth (0.25), plus dots.
+ */
+export function classifyDuration(beats = 1) {
+  if (beats >= 3.5) {
+    return { type: 'whole', hollow: true, hasStem: false, beams: 0, dotted: beats >= 5.2 };
+  }
+  if (beats >= 2.75) {
+    return { type: 'half', hollow: true, hasStem: true, beams: 0, dotted: true };
+  }
+  if (beats >= 1.75) {
+    return { type: 'half', hollow: true, hasStem: true, beams: 0, dotted: false };
+  }
+  if (beats >= 1.35) {
+    return { type: 'quarter', hollow: false, hasStem: true, beams: 0, dotted: true };
+  }
+  if (beats >= 0.85) {
+    return { type: 'quarter', hollow: false, hasStem: true, beams: 0, dotted: false };
+  }
+  if (beats >= 0.68) {
+    return { type: 'eighth', hollow: false, hasStem: true, beams: 1, dotted: true };
+  }
+  if (beats >= 0.35) {
+    return { type: 'eighth', hollow: false, hasStem: true, beams: 1, dotted: false };
+  }
+  return { type: 'sixteenth', hollow: false, hasStem: true, beams: 2, dotted: false };
+}
+
+function beatToHorizontalSpacing(beats = 1) {
+  const b = Math.max(0.25, Math.min(4.5, beats));
+  return Math.round(34 + Math.pow(b, 0.82) * 48);
+}
+
+/**
+ * Renders an interactive Flowkey-style scrolling Classical Grand Staff (Treble + Bass)
+ * with real rhythmic noteheads (whole, half, quarter, eighth/sixteenth), stems, beams,
+ * flags, dots, accidentals, proportional beat spacing, optional helper labels, and A-B Loop brackets.
  */
 export class StaffRenderer {
   constructor(svgElement, { onSelectStep }) {
@@ -28,6 +66,9 @@ export class StaffRenderer {
     this.loopOverlayGroup = null;
     this.stepGroups = [];
     this.steps = [];
+    this.stepPositions = [];
+    this.timeSignature = [4, 4];
+    this.showNoteHints = true;
     this.currentStepIndex = 0;
     this.panOffsetPx = 0;
     this.viewBoxWidth = 1100;
@@ -36,11 +77,16 @@ export class StaffRenderer {
       enabled: false,
       startStep: 0,
       endStep: 0,
-      picking: null, // null | 'A' | 'B'
+      picking: null,
       tempA: null,
     };
 
     this.bindPanEvents();
+  }
+
+  setShowNoteHints(show) {
+    this.showNoteHints = show;
+    this.svg.classList.toggle('hide-note-hints', !show);
   }
 
   noteY(midi, hand) {
@@ -67,19 +113,422 @@ export class StaffRenderer {
     return ledgers;
   }
 
-  renderSong(steps, handFilter = 'both', loopState = null) {
+  computeStepPositions(steps) {
+    const positions = [];
+    let x = PLAYHEAD_X;
+    for (let i = 0; i < steps.length; i++) {
+      if (i > 0 && steps[i].measure !== steps[i - 1].measure) {
+        // Extra breathing space across measure barlines
+        x += 22;
+      }
+      positions.push(x);
+      x += beatToHorizontalSpacing(steps[i].beats || 1);
+    }
+    return positions;
+  }
+
+  /**
+   * Finds consecutive 8th/16th note runs within the same measure & hand so they can be beamed together.
+   */
+  computeBeamGroups(steps, hand) {
+    const beamedStepMap = new Map(); // stepIndex -> groupObj
+    const groups = [];
+    const maxPerGroup = this.timeSignature[1] === 8 || this.timeSignature[0] === 3 ? 6 : 4;
+
+    let currentRun = [];
+
+    const flushRun = () => {
+      if (currentRun.length >= 2) {
+        const group = { hand, items: [...currentRun] };
+        groups.push(group);
+        for (const item of group.items) {
+          beamedStepMap.set(item.stepIndex, group);
+        }
+      }
+      currentRun = [];
+    };
+
+    for (let idx = 0; idx < steps.length; idx++) {
+      const step = steps[idx];
+      const handNotes = step.notes.filter((n) => n.hand === hand);
+
+      if (handNotes.length === 0) {
+        // If this step is just the other hand playing while this hand had notes, break run
+        flushRun();
+        continue;
+      }
+
+      const dur = classifyDuration(handNotes[0].beats ?? step.beats ?? 1);
+      const prevMeasure = currentRun.length > 0 ? steps[currentRun[currentRun.length - 1].stepIndex].measure : null;
+
+      if (dur.beams >= 1 && (prevMeasure === null || step.measure === prevMeasure)) {
+        currentRun.push({ stepIndex: idx, notes: handNotes, dur });
+        if (currentRun.length === maxPerGroup) {
+          flushRun();
+        }
+      } else {
+        flushRun();
+      }
+    }
+    flushRun();
+
+    // Precompute uniform stem direction and slanted beam geometry for each group
+    const middleStep = hand === 'left' ? -6 : 6;
+    const RX = 7.6;
+    const STEM_LEN = 36;
+
+    for (const group of groups) {
+      const allInfos = group.items.flatMap((it) => it.notes.map((n) => midiToNoteInfo(n.midi)));
+      const avgStep = allInfos.reduce((acc, inf) => acc + inf.stepFromC4, 0) / allInfos.length;
+      const allYs = group.items.flatMap((it) => it.notes.map((n) => this.noteY(n.midi, hand)));
+      const groupMinY = Math.min(...allYs);
+      const groupMaxY = Math.max(...allYs);
+      let stemDir = avgStep >= middleStep ? -1 : 1; // +1 = UP (-Y), -1 = DOWN (+Y)
+      if (stemDir === -1 && groupMaxY + STEM_LEN > VIEW_HEIGHT - 16) stemDir = 1;
+      if (stemDir === 1 && groupMinY - STEM_LEN < 16) stemDir = -1;
+      group.stemDir = stemDir;
+
+      for (const item of group.items) {
+        const ys = item.notes.map((n) => this.noteY(n.midi, hand));
+        item.topY = Math.min(...ys);
+        item.bottomY = Math.max(...ys);
+        const cx = this.stepPositions[item.stepIndex];
+        item.stemX = stemDir === 1 ? cx + RX - 1.0 : cx - RX + 1.0;
+        item.anchorY = stemDir === 1 ? item.bottomY - 1.2 : item.topY + 1.2;
+        item.rawTipY = stemDir === 1 ? item.topY - STEM_LEN : item.bottomY + STEM_LEN;
+      }
+
+      const first = group.items[0];
+      const last = group.items[group.items.length - 1];
+      const clampedDelta = Math.max(-13, Math.min(13, last.rawTipY - first.rawTipY));
+      let y0 = first.rawTipY;
+      let yEnd = first.rawTipY + clampedDelta;
+      const spanX = Math.max(1, last.stemX - first.stemX);
+
+      // Ensure beam clears every middle notehead by at least 26px
+      let shift = 0;
+      for (const item of group.items) {
+        const t = (item.stemX - first.stemX) / spanX;
+        const beamY = y0 + t * (yEnd - y0);
+        if (stemDir === 1) {
+          const clearance = item.topY - beamY;
+          if (clearance < 26) shift = Math.min(shift, -(26 - clearance));
+        } else {
+          const clearance = beamY - item.bottomY;
+          if (clearance < 26) shift = Math.max(shift, 26 - clearance);
+        }
+      }
+      y0 += shift;
+      yEnd += shift;
+
+      group.y0 = y0;
+      group.yEnd = yEnd;
+      group.firstX = first.stemX;
+      group.lastX = last.stemX;
+
+      for (const item of group.items) {
+        const t = (item.stemX - first.stemX) / spanX;
+        item.beamTipY = y0 + t * (yEnd - y0);
+      }
+    }
+
+    return { groups, beamedStepMap };
+  }
+
+  renderNotehead(cx, cy, dur, color) {
+    const g = svgEl('g');
+    if (dur.type === 'whole') {
+      // Classical whole note: unrotated outer oval + angled inner hollow
+      g.appendChild(
+        svgEl('ellipse', {
+          cx,
+          cy,
+          rx: 8.8,
+          ry: 5.7,
+          fill: color,
+        })
+      );
+      g.appendChild(
+        svgEl('ellipse', {
+          cx,
+          cy,
+          rx: 4.7,
+          ry: 3.4,
+          fill: PAPER_BG,
+          transform: `rotate(-22 ${cx} ${cy})`,
+        })
+      );
+    } else if (dur.hollow) {
+      // Classical half note: tilted oval with calligraphic hollow center
+      g.appendChild(
+        svgEl('ellipse', {
+          cx,
+          cy,
+          rx: 8.0,
+          ry: 5.6,
+          fill: color,
+          transform: `rotate(-18 ${cx} ${cy})`,
+        })
+      );
+      g.appendChild(
+        svgEl('ellipse', {
+          cx,
+          cy,
+          rx: 5.2,
+          ry: 2.6,
+          fill: PAPER_BG,
+          transform: `rotate(-18 ${cx} ${cy})`,
+        })
+      );
+    } else {
+      // Classical filled notehead (quarter, eighth, sixteenth)
+      g.appendChild(
+        svgEl('ellipse', {
+          cx,
+          cy,
+          rx: 7.7,
+          ry: 5.4,
+          fill: color,
+          transform: `rotate(-18 ${cx} ${cy})`,
+        })
+      );
+    }
+    return g;
+  }
+
+  renderFlag(stemX, tipY, stemDir, beams, color) {
+    const g = svgEl('g');
+    const drawSingleFlag = (yOffset) => {
+      const y = tipY + yOffset;
+      const d =
+        stemDir === 1
+          ? `M ${stemX} ${y} C ${stemX + 3} ${y + 6.5}, ${stemX + 12.5} ${y + 11}, ${stemX + 9} ${y + 22} C ${stemX + 10} ${y + 14}, ${stemX + 3.5} ${y + 9.5}, ${stemX} ${y + 5.5} Z`
+          : `M ${stemX} ${y} C ${stemX + 3} ${y - 6.5}, ${stemX + 12.5} ${y - 11}, ${stemX + 9} ${y - 22} C ${stemX + 10} ${y - 14}, ${stemX + 3.5} ${y - 9.5}, ${stemX} ${y - 5.5} Z`;
+      g.appendChild(svgEl('path', { d, fill: color }));
+    };
+
+    drawSingleFlag(0);
+    if (beams >= 2) {
+      drawSingleFlag(stemDir === 1 ? 7.5 : -7.5);
+    }
+    return g;
+  }
+
+  renderHandChord({ stepIndex, cx, handNotes, stepBeats, hand, handFilter, beamedStepMap }) {
+    const color = hand === 'left' ? COLOR_LH : COLOR_RH;
+    const isMutedHand = handFilter !== 'both' && hand !== handFilter;
+    const g = svgEl('g', {
+      class: 'staff-note-group',
+      opacity: isMutedHand ? '0.24' : '1',
+    });
+
+    const sorted = [...handNotes].sort((a, b) => a.midi - b.midi);
+    const noteBeats = sorted[0].beats ?? stepBeats ?? 1;
+    const dur = classifyDuration(noteBeats);
+    const middleStep = hand === 'left' ? -6 : 6;
+    const infos = sorted.map((n) => midiToNoteInfo(n.midi));
+    const ys = sorted.map((n) => this.noteY(n.midi, hand));
+    const topY = Math.min(...ys);
+    const bottomY = Math.max(...ys);
+
+    const beamGroup = beamedStepMap.get(stepIndex);
+    const avgStep = infos.reduce((acc, i) => acc + i.stepFromC4, 0) / infos.length;
+    let stemDir = beamGroup ? beamGroup.stemDir : avgStep >= middleStep ? -1 : 1;
+    if (!beamGroup) {
+      if (stemDir === -1 && bottomY + 36 > VIEW_HEIGHT - 16) stemDir = 1;
+      if (stemDir === 1 && topY - 36 < 16) stemDir = -1;
+    }
+
+    // 1. Subtle Sustain Duration Bar only when a note holds across subsequent steps of the other hand
+    if (noteBeats > (stepBeats || 1) + 0.1) {
+      const startOffset = dur.dotted ? 19 : 11;
+      const sustainPx = Math.max(20, beatToHorizontalSpacing(noteBeats) - startOffset - 12);
+      for (const cy of ys) {
+        g.appendChild(
+          svgEl('rect', {
+            x: cx + startOffset,
+            y: cy - 2.1,
+            width: sustainPx,
+            height: 4.2,
+            rx: 2.1,
+            fill: color,
+            opacity: '0.18',
+          })
+        );
+      }
+    }
+
+    // 2. Ledger Lines (e.g. Middle C4)
+    const refY = hand === 'left' ? BASS_C4_Y : TREBLE_C4_Y;
+    const drawnLedgers = new Set();
+    for (const info of infos) {
+      for (const lStep of this.getLedgerSteps(info.stepFromC4, hand)) {
+        if (drawnLedgers.has(lStep)) continue;
+        drawnLedgers.add(lStep);
+        const ly = refY - lStep * HALF_SPACE;
+        g.appendChild(
+          svgEl('line', {
+            x1: cx - 14,
+            y1: ly,
+            x2: cx + 14,
+            y2: ly,
+            stroke: 'rgba(28, 36, 48, 0.48)',
+            'stroke-width': 1.5,
+          })
+        );
+      }
+    }
+
+    // 3. Accidentals (♯), Noteheads, and Augmentation Dots
+    sorted.forEach((note, i) => {
+      const info = infos[i];
+      const cy = ys[i];
+
+      if (info.isSharp) {
+        const sharpEl = svgEl('text', {
+          x: cx - 15,
+          y: cy + 5,
+          fill: color,
+          'text-anchor': 'middle',
+          'font-size': '15',
+          'font-weight': '700',
+          'font-family': 'Plus Jakarta Sans, serif',
+        });
+        sharpEl.textContent = '♯';
+        g.appendChild(sharpEl);
+      }
+
+      g.appendChild(this.renderNotehead(cx, cy, dur, color));
+
+      if (dur.dotted) {
+        const dotY = info.stepFromC4 % 2 === 0 ? cy - 3.4 : cy;
+        g.appendChild(
+          svgEl('circle', {
+            cx: cx + 13.5,
+            cy: dotY,
+            r: 2.3,
+            fill: color,
+          })
+        );
+      }
+    });
+
+    // 4. Stem & Isolated Flag
+    if (dur.hasStem) {
+      const RX = 7.6;
+      const STEM_LEN = 36;
+      const stemX = stemDir === 1 ? cx + RX - 1.0 : cx - RX + 1.0;
+      const startY = stemDir === 1 ? bottomY - 1.2 : topY + 1.2;
+      let tipY = stemDir === 1 ? topY - STEM_LEN : bottomY + STEM_LEN;
+
+      if (beamGroup) {
+        const member = beamGroup.items.find((it) => it.stepIndex === stepIndex);
+        if (member) tipY = member.beamTipY;
+      }
+
+      g.appendChild(
+        svgEl('line', {
+          x1: stemX,
+          y1: startY,
+          x2: stemX,
+          y2: tipY,
+          stroke: color,
+          'stroke-width': 1.85,
+          'stroke-linecap': 'round',
+        })
+      );
+
+      if (!beamGroup && dur.beams >= 1) {
+        g.appendChild(this.renderFlag(stemX, tipY, stemDir, dur.beams, color));
+      }
+    }
+
+    // 5. Optional Helper Label (e.g. "E·3") placed neatly on opposite side of stem
+    const hintGroup = svgEl('g', { class: 'staff-note-hint' });
+    sorted.forEach((note, i) => {
+      const info = infos[i];
+      const cy = ys[i];
+      // Place hint below notehead when stem points UP, or above notehead when stem points DOWN / whole note
+      const placeAbove = !dur.hasStem ? hand === 'right' : stemDir === -1;
+      const stackOffset = placeAbove ? -(sorted.length - 1 - i) * 11 : i * 11;
+      const hy = placeAbove ? topY - 10 + stackOffset : bottomY + 17 + stackOffset;
+
+      const hintText = svgEl('text', {
+        x: cx,
+        y: hy,
+        fill: color,
+        stroke: PAPER_BG,
+        'stroke-width': '3.4',
+        'paint-order': 'stroke',
+        'stroke-linejoin': 'round',
+        'text-anchor': 'middle',
+        'font-size': '9.6',
+        'font-weight': '800',
+        'font-family': 'JetBrains Mono, monospace',
+      });
+      hintText.textContent = note.finger ? `${info.pitchName}·${note.finger}` : info.pitchName;
+      hintGroup.appendChild(hintText);
+    });
+    g.appendChild(hintGroup);
+
+    return g;
+  }
+
+  renderBeamPolygons(groups, hand, handFilter) {
+    const container = svgEl('g');
+    const color = hand === 'left' ? COLOR_LH : COLOR_RH;
+    const isMuted = handFilter !== 'both' && hand !== handFilter;
+    if (isMuted) {
+      container.setAttribute('opacity', '0.24');
+    }
+
+    for (const group of groups) {
+      const x1 = group.firstX - 0.9;
+      const x2 = group.lastX + 0.9;
+      const y1 = group.y0;
+      const y2 = group.yEnd;
+      // Inward thickness toward noteheads (+Y if stem UP, -Y if stem DOWN)
+      const inward = group.stemDir === 1 ? 4.4 : -4.4;
+
+      container.appendChild(
+        svgEl('polygon', {
+          points: `${x1},${y1} ${x2},${y2} ${x2},${y2 + inward} ${x1},${y1 + inward}`,
+          fill: color,
+        })
+      );
+
+      // Secondary beam for 16th notes if all items have 2 beams
+      if (group.items.every((it) => it.dur.beams >= 2)) {
+        const offset2 = group.stemDir === 1 ? 7.2 : -7.2;
+        const inward2 = group.stemDir === 1 ? 3.8 : -3.8;
+        container.appendChild(
+          svgEl('polygon', {
+            points: `${x1},${y1 + offset2} ${x2},${y2 + offset2} ${x2},${y2 + offset2 + inward2} ${x1},${y1 + offset2 + inward2}`,
+            fill: color,
+          })
+        );
+      }
+    }
+    return container;
+  }
+
+  renderSong(steps, handFilter = 'both', loopState = null, timeSignature = [4, 4]) {
     this.steps = steps;
+    this.timeSignature = timeSignature || [4, 4];
     if (loopState) {
       this.loopState = { ...this.loopState, ...loopState };
     }
     this.stepGroups = [];
     this.svg.innerHTML = '';
+    this.svg.classList.toggle('hide-note-hints', !this.showNoteHints);
 
     const rect = this.svg.getBoundingClientRect();
     const aspect = rect.width > 0 && rect.height > 0 ? rect.width / rect.height : 5.5;
     const width = Math.max(760, Math.round(aspect * VIEW_HEIGHT));
     this.viewBoxWidth = width;
     this.svg.setAttribute('viewBox', `0 0 ${width} ${VIEW_HEIGHT}`);
+
+    this.stepPositions = this.computeStepPositions(steps);
 
     // 1. Background Staff Lines (Treble: steps 2,4,6,8,10 | Bass: steps -2,-4,-6,-8,-10)
     const staticBg = svgEl('g');
@@ -89,9 +538,9 @@ export class StaffRenderer {
         svgEl('line', {
           x1: 20,
           y1: y,
-          x2: width + 800,
+          x2: width + 900,
           y2: y,
-          stroke: 'rgba(28, 36, 48, 0.24)',
+          stroke: 'rgba(28, 36, 48, 0.25)',
           'stroke-width': 1.2,
         })
       );
@@ -102,9 +551,9 @@ export class StaffRenderer {
         svgEl('line', {
           x1: 20,
           y1: y,
-          x2: width + 800,
+          x2: width + 900,
           y2: y,
-          stroke: 'rgba(28, 36, 48, 0.24)',
+          stroke: 'rgba(28, 36, 48, 0.25)',
           'stroke-width': 1.2,
         })
       );
@@ -113,9 +562,9 @@ export class StaffRenderer {
 
     // 2. Playhead Vertical Cursor ("TEĎ")
     const playheadBand = svgEl('rect', {
-      x: PLAYHEAD_X - 28,
+      x: PLAYHEAD_X - 25,
       y: 26,
-      width: 56,
+      width: 50,
       height: VIEW_HEIGHT - 36,
       rx: 10,
       fill: 'rgba(16, 149, 184, 0.09)',
@@ -126,12 +575,16 @@ export class StaffRenderer {
       x2: PLAYHEAD_X,
       y2: VIEW_HEIGHT - 12,
       stroke: 'hsl(193, 84%, 39%)',
-      'stroke-width': 2.2,
+      'stroke-width': 2.1,
       'stroke-dasharray': '4 3',
     });
     this.svg.append(playheadBand, playheadLine);
 
-    // 3. Scrolling Layer (Loop Bracket + Measure Barlines + Notes)
+    // 3. Precompute 8th/16th Beam Groups per Hand
+    const rhBeams = this.computeBeamGroups(steps, 'right');
+    const lhBeams = this.computeBeamGroups(steps, 'left');
+
+    // 4. Scrolling Layer (Loop Bracket + Measure Barlines + Classical Notes + Beams)
     this.scrollLayer = svgEl('g', { class: 'staff-scroll-layer' });
     this.loopOverlayGroup = svgEl('g', { class: 'staff-loop-overlay' });
     this.scrollLayer.appendChild(this.loopOverlayGroup);
@@ -139,24 +592,26 @@ export class StaffRenderer {
     let prevMeasure = null;
 
     steps.forEach((step, idx) => {
-      const x = PLAYHEAD_X + idx * STEP_SPACING;
+      const x = this.stepPositions[idx];
+      const prevX = idx > 0 ? this.stepPositions[idx - 1] : x - 70;
+      const nextX = idx < steps.length - 1 ? this.stepPositions[idx + 1] : x + 70;
 
       // Measure Barline & Label when entering a new measure
       if (step.measure !== prevMeasure) {
         if (prevMeasure !== null) {
-          const barX = x - STEP_SPACING * 0.5;
+          const barX = Math.round((prevX + x) / 2 + 4);
           this.scrollLayer.appendChild(
             svgEl('line', {
               x1: barX,
               y1: TREBLE_C4_Y - 10 * HALF_SPACE,
               x2: barX,
               y2: BASS_C4_Y + 10 * HALF_SPACE,
-              stroke: 'rgba(28, 36, 48, 0.22)',
+              stroke: 'rgba(28, 36, 48, 0.28)',
               'stroke-width': 1.4,
             })
           );
           const mLabel = svgEl('text', {
-            x: barX + 16,
+            x: barX + 14,
             y: 13,
             fill: 'rgba(42, 52, 68, 0.62)',
             'font-size': '10.5',
@@ -185,79 +640,91 @@ export class StaffRenderer {
         'data-step-index': idx,
       });
 
-      // Tap target for jumping to step or picking Loop A/B point
+      const hitLeft = Math.max(x - 42, (prevX + x) / 2);
+      const hitRight = Math.min(x + 48, (x + nextX) / 2);
       stepG.appendChild(
         svgEl('rect', {
-          x: x - STEP_SPACING * 0.46,
+          x: hitLeft,
           y: 22,
-          width: STEP_SPACING * 0.92,
+          width: Math.max(36, hitRight - hitLeft),
           height: VIEW_HEIGHT - 32,
           fill: 'transparent',
         })
       );
 
-      for (const note of step.notes) {
-        const info = midiToNoteInfo(note.midi);
-        const y = this.noteY(note.midi, note.hand);
-        const isMutedHand = handFilter !== 'both' && note.hand !== handFilter;
-        const fill = note.hand === 'left' ? 'hsl(25, 86%, 48%)' : 'hsl(193, 84%, 39%)';
+      const rhNotes = step.notes.filter((n) => n.hand === 'right');
+      const lhNotes = step.notes.filter((n) => n.hand === 'left');
 
-        // Ledger lines (e.g. Middle C4)
-        const ledgers = this.getLedgerSteps(info.stepFromC4, note.hand);
-        const refY = note.hand === 'left' ? BASS_C4_Y : TREBLE_C4_Y;
-        for (const lStep of ledgers) {
-          const ly = refY - lStep * HALF_SPACE;
-          stepG.appendChild(
-            svgEl('line', {
-              x1: x - 24,
-              y1: ly,
-              x2: x + 24,
-              y2: ly,
-              stroke: 'rgba(28, 36, 48, 0.42)',
-              'stroke-width': 1.5,
-            })
-          );
-        }
-
-        const pillG = svgEl('g', {
-          class: 'staff-note-pill',
-          opacity: isMutedHand ? '0.25' : '1',
-        });
-
-        const pillW = info.isSharp ? 50 : 44;
-        pillG.appendChild(
-          svgEl('rect', {
-            x: x - pillW / 2,
-            y: y - 9,
-            width: pillW,
-            height: 18,
-            rx: 9,
-            fill,
+      if (rhNotes.length > 0) {
+        stepG.appendChild(
+          this.renderHandChord({
+            stepIndex: idx,
+            cx: x,
+            handNotes: rhNotes,
+            stepBeats: step.beats || 1,
+            hand: 'right',
+            handFilter,
+            beamedStepMap: rhBeams.beamedStepMap,
           })
         );
-
-        const labelText = svgEl('text', {
-          x,
-          y: y + 3.8,
-          fill: '#ffffff',
-          'text-anchor': 'middle',
-          'font-size': '10.5',
-          'font-weight': '700',
-          'font-family': 'JetBrains Mono, monospace',
-        });
-        labelText.textContent = note.finger ? `${info.pitchName}·${note.finger}` : info.pitchName;
-        pillG.appendChild(labelText);
-
-        stepG.appendChild(pillG);
       }
+
+      if (lhNotes.length > 0) {
+        stepG.appendChild(
+          this.renderHandChord({
+            stepIndex: idx,
+            cx: x,
+            handNotes: lhNotes,
+            stepBeats: step.beats || 1,
+            hand: 'left',
+            handFilter,
+            beamedStepMap: lhBeams.beamedStepMap,
+          })
+        );
+      }
+
+      stepG.addEventListener('click', () => {
+        if (this.suppressNextClick) return;
+        this.onSelectStep?.(idx);
+      });
 
       this.scrollLayer.appendChild(stepG);
       this.stepGroups.push(stepG);
     });
 
+    // Final double barline at end of piece
+    if (steps.length > 0) {
+      const lastStep = steps[steps.length - 1];
+      const endBarX = this.stepPositions[steps.length - 1] + beatToHorizontalSpacing(lastStep.beats || 1) * 0.72;
+      const topLineY = TREBLE_C4_Y - 10 * HALF_SPACE;
+      const botLineY = BASS_C4_Y + 10 * HALF_SPACE;
+      this.scrollLayer.append(
+        svgEl('line', {
+          x1: endBarX,
+          y1: topLineY,
+          x2: endBarX,
+          y2: botLineY,
+          stroke: 'rgba(28, 36, 48, 0.45)',
+          'stroke-width': 1.4,
+        }),
+        svgEl('line', {
+          x1: endBarX + 5,
+          y1: topLineY,
+          x2: endBarX + 5,
+          y2: botLineY,
+          stroke: 'rgba(28, 36, 48, 0.7)',
+          'stroke-width': 3.4,
+        })
+      );
+    }
+
+    // Append slanted 8th/16th beams
+    this.scrollLayer.appendChild(this.renderBeamPolygons(rhBeams.groups, 'right', handFilter));
+    this.scrollLayer.appendChild(this.renderBeamPolygons(lhBeams.groups, 'left', handFilter));
+
     this.svg.appendChild(this.scrollLayer);
 
-    // 4. Fixed Left Clef Margin Cover with smooth fade
+    // 5. Fixed Left Clef + Time Signature Margin Cover with smooth fade
     const defs = svgEl('defs');
     const fadeGrad = svgEl('linearGradient', {
       id: 'clef-fade-grad',
@@ -267,16 +734,16 @@ export class StaffRenderer {
       y2: '0%',
     });
     fadeGrad.append(
-      svgEl('stop', { offset: '0%', 'stop-color': 'hsl(39, 32%, 95%)', 'stop-opacity': '1' }),
-      svgEl('stop', { offset: '76%', 'stop-color': 'hsl(39, 32%, 95%)', 'stop-opacity': '1' }),
-      svgEl('stop', { offset: '100%', 'stop-color': 'hsl(39, 32%, 95%)', 'stop-opacity': '0' })
+      svgEl('stop', { offset: '0%', 'stop-color': PAPER_BG, 'stop-opacity': '1' }),
+      svgEl('stop', { offset: '78%', 'stop-color': PAPER_BG, 'stop-opacity': '1' }),
+      svgEl('stop', { offset: '100%', 'stop-color': PAPER_BG, 'stop-opacity': '0' })
     );
     defs.appendChild(fadeGrad);
 
     const clefMask = svgEl('rect', {
       x: 0,
       y: 0,
-      width: 102,
+      width: 118,
       height: VIEW_HEIGHT,
       fill: 'url(#clef-fade-grad)',
     });
@@ -286,27 +753,46 @@ export class StaffRenderer {
       x2: 20,
       y2: BASS_C4_Y + 10 * HALF_SPACE,
       stroke: 'hsl(215, 24%, 18%)',
-      'stroke-width': 2.5,
+      'stroke-width': 2.6,
     });
     const trebleClef = svgEl('text', {
-      x: 30,
-      y: 84,
+      x: 28,
+      y: 88,
       fill: 'hsl(193, 84%, 34%)',
-      'font-size': '52',
+      'font-size': '54',
       'font-family': 'serif',
     });
     trebleClef.textContent = '𝄞';
 
     const bassClef = svgEl('text', {
-      x: 30,
-      y: 178,
+      x: 29,
+      y: 186,
       fill: 'hsl(25, 86%, 44%)',
-      'font-size': '40',
+      'font-size': '41',
       'font-family': 'serif',
     });
     bassClef.textContent = '𝄢';
 
-    this.svg.append(defs, clefMask, braceLine, trebleClef, bassClef);
+    // Classical Time Signature numbers (e.g. 4/4, 3/4)
+    const [tsTop, tsBottom] = this.timeSignature;
+    const tsGroup = svgEl('g', {
+      fill: 'hsl(215, 22%, 24%)',
+      'font-family': 'Georgia, serif',
+      'font-weight': '700',
+      'font-size': '21',
+      'text-anchor': 'middle',
+    });
+    const tTop1 = svgEl('text', { x: 76, y: TREBLE_C4_Y - 6 * HALF_SPACE + 3 });
+    tTop1.textContent = String(tsTop);
+    const tBot1 = svgEl('text', { x: 76, y: TREBLE_C4_Y - 2 * HALF_SPACE + 4 });
+    tBot1.textContent = String(tsBottom);
+    const tTop2 = svgEl('text', { x: 76, y: BASS_C4_Y + 6 * HALF_SPACE + 3 });
+    tTop2.textContent = String(tsTop);
+    const tBot2 = svgEl('text', { x: 76, y: BASS_C4_Y + 10 * HALF_SPACE + 4 });
+    tBot2.textContent = String(tsBottom);
+    tsGroup.append(tTop1, tBot1, tTop2, tBot2);
+
+    this.svg.append(defs, clefMask, braceLine, trebleClef, bassClef, tsGroup);
 
     this.renderLoopOverlay();
     this.applyScrollTransform();
@@ -362,9 +848,8 @@ export class StaffRenderer {
     const { enabled, startStep, endStep, picking, tempA } = this.loopState;
     const accentColor = 'hsl(152, 68%, 35%)';
 
-    // When user just tapped point A and is choosing point B
-    if (picking === 'B' && tempA !== null) {
-      const xA = PLAYHEAD_X + tempA * STEP_SPACING - 30;
+    if (picking === 'B' && tempA !== null && this.stepPositions[tempA] !== undefined) {
+      const xA = this.stepPositions[tempA] - 28;
       this.loopOverlayGroup.appendChild(this.renderLoopFlag(xA, 'A', accentColor));
       return;
     }
@@ -373,29 +858,29 @@ export class StaffRenderer {
       return;
     }
 
-    const xStart = PLAYHEAD_X + startStep * STEP_SPACING - 32;
-    const xEnd = PLAYHEAD_X + endStep * STEP_SPACING + 32;
-    const boxWidth = Math.max(54, xEnd - xStart);
+    const posA = this.stepPositions[startStep] ?? PLAYHEAD_X;
+    const posB = this.stepPositions[endStep] ?? posA;
+    const xStart = posA - 28;
+    const xEnd = posB + 32;
+    const boxWidth = Math.max(52, xEnd - xStart);
 
-    // Translucent A-B loop region highlight
     this.loopOverlayGroup.appendChild(
       svgEl('rect', {
         x: xStart,
-        y: 24,
+        y: 25,
         width: boxWidth,
-        height: VIEW_HEIGHT - 36,
+        height: VIEW_HEIGHT - 37,
         rx: 8,
         fill: 'hsla(152, 68%, 40%, 0.09)',
       })
     );
 
-    // Top & bottom bracket rails
     this.loopOverlayGroup.appendChild(
       svgEl('line', {
         x1: xStart,
-        y1: 24,
+        y1: 25,
         x2: xEnd,
-        y2: 24,
+        y2: 25,
         stroke: accentColor,
         'stroke-width': 2.2,
       })
@@ -424,9 +909,14 @@ export class StaffRenderer {
     this.updateStepOpacities();
   }
 
+  getBaseOffsetForStep(stepIndex) {
+    const pos = this.stepPositions[stepIndex] ?? PLAYHEAD_X;
+    return -(pos - PLAYHEAD_X);
+  }
+
   applyScrollTransform() {
     if (!this.scrollLayer) return;
-    const baseOffset = -this.currentStepIndex * STEP_SPACING;
+    const baseOffset = this.getBaseOffsetForStep(this.currentStepIndex);
     const totalOffset = baseOffset + this.panOffsetPx;
     this.scrollLayer.style.transform = `translateX(${totalOffset}px)`;
   }
@@ -437,7 +927,7 @@ export class StaffRenderer {
       if (picking) {
         group.style.opacity = '1';
       } else if (enabled && (idx < startStep || idx > endStep)) {
-        group.style.opacity = '0.26';
+        group.style.opacity = '0.25';
       } else if (idx < this.currentStepIndex) {
         group.style.opacity = '0.38';
       } else {
@@ -447,10 +937,9 @@ export class StaffRenderer {
   }
 
   clampPan(candidatePan) {
-    const maxStep = Math.max(0, this.steps.length - 1);
-    const baseOffset = -this.currentStepIndex * STEP_SPACING;
-    // Allow panning from step 0 all the way to the last step
-    const minTotalOffset = -maxStep * STEP_SPACING;
+    const lastIdx = Math.max(0, this.steps.length - 1);
+    const baseOffset = this.getBaseOffsetForStep(this.currentStepIndex);
+    const minTotalOffset = this.getBaseOffsetForStep(lastIdx);
     const maxTotalOffset = 40;
     const clampedTotal = Math.min(maxTotalOffset, Math.max(minTotalOffset, baseOffset + candidatePan));
     return clampedTotal - baseOffset;
@@ -461,7 +950,7 @@ export class StaffRenderer {
     let moved = false;
     let startClientX = 0;
     let startPan = 0;
-    let downStepIdx = null;
+    this.suppressNextClick = false;
 
     const clientDeltaToSvgUnits = (deltaPx) => {
       const rect = this.svg.getBoundingClientRect();
@@ -472,11 +961,9 @@ export class StaffRenderer {
     this.svg.addEventListener('pointerdown', (e) => {
       dragging = true;
       moved = false;
+      this.suppressNextClick = false;
       startClientX = e.clientX;
       startPan = this.panOffsetPx;
-      const stepEl = e.target.closest?.('.staff-step-hitarea');
-      downStepIdx = stepEl ? Number(stepEl.getAttribute('data-step-index')) : null;
-      this.svg.setPointerCapture?.(e.pointerId);
     });
 
     this.svg.addEventListener('pointermove', (e) => {
@@ -484,6 +971,7 @@ export class StaffRenderer {
       const dxPx = e.clientX - startClientX;
       if (Math.abs(dxPx) > 7) {
         moved = true;
+        this.suppressNextClick = true;
         if (this.scrollLayer) {
           this.scrollLayer.style.transition = 'none';
         }
@@ -495,23 +983,22 @@ export class StaffRenderer {
       }
     });
 
-    const finishPointer = (e) => {
+    const finishPointer = () => {
       if (!dragging) return;
       dragging = false;
       if (this.scrollLayer) {
         this.scrollLayer.style.transition = '';
       }
-      if (!moved && downStepIdx !== null && !Number.isNaN(downStepIdx)) {
-        this.onSelectStep?.(downStepIdx);
+      if (moved) {
+        setTimeout(() => {
+          this.suppressNextClick = false;
+        }, 50);
       }
-      downStepIdx = null;
-      this.svg.releasePointerCapture?.(e.pointerId);
     };
 
     this.svg.addEventListener('pointerup', finishPointer);
     this.svg.addEventListener('pointercancel', finishPointer);
 
-    // Horizontal wheel / trackpad scrolling support for desktop
     this.svg.addEventListener(
       'wheel',
       (e) => {

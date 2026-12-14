@@ -1,0 +1,5 @@
+Salamander Grand Piano V3 (Yamaha C5)
+Author: Alexander Holm
+License: Creative Commons Attribution 3.0 (CC BY 3.0)
+https://creativecommons.org/licenses/by/3.0/
+Compressed minor-third web subset distributed via Tone.js Salamander audio archive.
