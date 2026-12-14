@@ -4,16 +4,16 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#151920" />
-  <meta name="description" content="Maestro Kuba — interaktivní výuka hry na digitální piano Yamaha P-45 ve stylu Wait Mode s přehráváním a funkcí Loop A–B." />
+  <meta name="description" content="Maestro Kuba — interaktivní výuka hry na digitální piano Yamaha P-45 s podporou vlastních not MusicXML, přehráváním křídla Yamaha C5 a funkcí Loop A–B." />
   <title>Maestro Kuba — Interaktivní výuka klavíru</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23151920'/%3E%3Crect x='4' y='5' width='7' height='22' rx='2' fill='%23f7f4ee'/%3E%3Crect x='12.5' y='5' width='7' height='22' rx='2' fill='%23f7f4ee'/%3E%3Crect x='21' y='5' width='7' height='22' rx='2' fill='%231296b8'/%3E%3Crect x='9' y='5' width='4.5' height='13' rx='1.5' fill='%231d222b'/%3E%3Crect x='18' y='5' width='4.5' height='13' rx='1.5' fill='%231d222b'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/styles.css?v=3" />
+  <link rel="stylesheet" href="./css/styles.css?v=4" />
 </head>
 <body>
-  <div class="app-shell">
+  <div class="app-shell" id="app-shell">
     <!-- 1. Top Control Bar -->
     <header class="topbar" id="topbar">
       <div class="topbar-group">
@@ -23,7 +23,21 @@
         </div>
 
         <label class="sr-only" for="song-select" hidden>Výběr skladby</label>
-        <select id="song-select" class="control-select" aria-label="Výběr zkušební skladby"></select>
+        <select id="song-select" class="control-select" aria-label="Výběr skladby"></select>
+
+        <input
+          id="xml-file-input"
+          type="file"
+          accept=".xml,.musicxml,.mxl,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml,text/xml,application/xml"
+          multiple
+          hidden
+        />
+        <button id="btn-upload-xml" class="btn btn-upload" type="button" title="Nahrát vlastní noty ve formátu MusicXML (.xml, .musicxml nebo .mxl z MuseScore)">
+          + XML
+        </button>
+        <button id="btn-delete-song" class="btn btn-icon btn-danger-subtle" type="button" title="Smazat vybranou nahranou skladbu z knihovny" aria-label="Smazat nahranou skladbu" hidden>
+          🗑
+        </button>
       </div>
 
       <div class="topbar-group">
@@ -133,6 +147,9 @@
         <svg id="staff-svg" class="staff-svg" preserveAspectRatio="xMinYMid meet" aria-label="Notová osnova a přehled nadcházejících tónů"></svg>
       </div>
 
+      <!-- Status Toast Notification (MusicXML Upload / Library Feedback) -->
+      <div id="app-toast" class="app-toast" role="status" aria-live="polite" hidden></div>
+
       <div class="completion-banner" id="completion-banner" hidden>
         <div>
           <strong id="completion-title">Skvělá práce! Skladba dohrána.</strong>
@@ -147,6 +164,14 @@
       <div class="piano-felt-strip" aria-hidden="true"></div>
       <div id="piano-keys" class="piano-keys-container"></div>
     </section>
+  </div>
+
+  <!-- Drag & Drop MusicXML Overlay -->
+  <div id="drop-overlay" class="drop-overlay" hidden>
+    <div class="drop-overlay-box">
+      <strong>Pusť sem soubor MusicXML (.xml, .musicxml, .mxl)</strong>
+      <span>Skladba se automaticky uloží do tvé knihovny a otevře k tréninku</span>
+    </div>
   </div>
 
   <!-- 4. USB MIDI & Yamaha P-45 Diagnostic Modal -->
@@ -185,6 +210,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/app.js?v=3"></script>
+  <script type="module" src="./js/app.js?v=4"></script>
 </body>
 </html>

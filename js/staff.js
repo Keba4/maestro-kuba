@@ -1,4 +1,4 @@
-import { midiToNoteInfo } from './music.js?v=3';
+import { midiToNoteInfo } from './music.js?v=4';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const VIEW_HEIGHT = 236;
@@ -89,8 +89,30 @@ export class StaffRenderer {
     this.svg.classList.toggle('hide-note-hints', !show);
   }
 
-  noteY(midi, hand) {
-    const { stepFromC4 } = midiToNoteInfo(midi);
+  resolveNoteVisualInfo(noteOrMidi) {
+    if (typeof noteOrMidi === 'number') {
+      const base = midiToNoteInfo(noteOrMidi);
+      return {
+        ...base,
+        accidental: base.isSharp ? '♯' : null,
+      };
+    }
+    const base = midiToNoteInfo(noteOrMidi.midi);
+    const stepFromC4 =
+      typeof noteOrMidi.stepFromC4 === 'number' ? noteOrMidi.stepFromC4 : base.stepFromC4;
+    const accidental =
+      noteOrMidi.accidental !== undefined ? noteOrMidi.accidental : base.isSharp ? '♯' : null;
+    const pitchName = noteOrMidi.pitchLabel || base.pitchName;
+    return {
+      ...base,
+      stepFromC4,
+      accidental,
+      pitchName,
+    };
+  }
+
+  noteY(noteOrMidi, hand) {
+    const { stepFromC4 } = this.resolveNoteVisualInfo(noteOrMidi);
     const refY = hand === 'left' ? BASS_C4_Y : TREBLE_C4_Y;
     return refY - stepFromC4 * HALF_SPACE;
   }
@@ -178,9 +200,11 @@ export class StaffRenderer {
     const STEM_LEN = 36;
 
     for (const group of groups) {
-      const allInfos = group.items.flatMap((it) => it.notes.map((n) => midiToNoteInfo(n.midi)));
+      const allInfos = group.items.flatMap((it) =>
+        it.notes.map((n) => this.resolveNoteVisualInfo(n))
+      );
       const avgStep = allInfos.reduce((acc, inf) => acc + inf.stepFromC4, 0) / allInfos.length;
-      const allYs = group.items.flatMap((it) => it.notes.map((n) => this.noteY(n.midi, hand)));
+      const allYs = group.items.flatMap((it) => it.notes.map((n) => this.noteY(n, hand)));
       const groupMinY = Math.min(...allYs);
       const groupMaxY = Math.max(...allYs);
       let stemDir = avgStep >= middleStep ? -1 : 1; // +1 = UP (-Y), -1 = DOWN (+Y)
@@ -189,7 +213,7 @@ export class StaffRenderer {
       group.stemDir = stemDir;
 
       for (const item of group.items) {
-        const ys = item.notes.map((n) => this.noteY(n.midi, hand));
+        const ys = item.notes.map((n) => this.noteY(n, hand));
         item.topY = Math.min(...ys);
         item.bottomY = Math.max(...ys);
         const cx = this.stepPositions[item.stepIndex];
@@ -326,8 +350,8 @@ export class StaffRenderer {
     const noteBeats = sorted[0].beats ?? stepBeats ?? 1;
     const dur = classifyDuration(noteBeats);
     const middleStep = hand === 'left' ? -6 : 6;
-    const infos = sorted.map((n) => midiToNoteInfo(n.midi));
-    const ys = sorted.map((n) => this.noteY(n.midi, hand));
+    const infos = sorted.map((n) => this.resolveNoteVisualInfo(n));
+    const ys = sorted.map((n) => this.noteY(n, hand));
     const topY = Math.min(...ys);
     const bottomY = Math.max(...ys);
 
@@ -379,23 +403,24 @@ export class StaffRenderer {
       }
     }
 
-    // 3. Accidentals (♯), Noteheads, and Augmentation Dots
+    // 3. Accidentals (♯ / ♭), Noteheads, and Augmentation Dots
     sorted.forEach((note, i) => {
       const info = infos[i];
       const cy = ys[i];
 
-      if (info.isSharp) {
-        const sharpEl = svgEl('text', {
+      if (info.accidental) {
+        const isFlat = info.accidental.includes('♭');
+        const accEl = svgEl('text', {
           x: cx - 15,
-          y: cy + 5,
+          y: isFlat ? cy + 4.2 : cy + 5,
           fill: color,
           'text-anchor': 'middle',
-          'font-size': '15',
+          'font-size': isFlat ? '16' : '15',
           'font-weight': '700',
           'font-family': 'Plus Jakarta Sans, serif',
         });
-        sharpEl.textContent = '♯';
-        g.appendChild(sharpEl);
+        accEl.textContent = info.accidental;
+        g.appendChild(accEl);
       }
 
       g.appendChild(this.renderNotehead(cx, cy, dur, color));

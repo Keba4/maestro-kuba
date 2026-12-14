@@ -163,30 +163,30 @@ body {
 /* Form Controls & Buttons */
 .control-select {
   appearance: none;
-  max-width: 170px;
+  max-width: 154px;
   text-overflow: ellipsis;
   white-space: nowrap;
   overflow: hidden;
   background-color: var(--bg-surface-elevated);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23b5bcc9' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
-  background-position: right 7px center;
+  background-position: right 6px center;
   color: var(--text-primary);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
-  padding: 6px 22px 6px 8px;
+  padding: 6px 21px 6px 8px;
   font-family: var(--font-sans);
-  font-size: 0.78rem;
+  font-size: 0.77rem;
   font-weight: 600;
   cursor: pointer;
   transition: background-color var(--transition-fast), border-color var(--transition-fast);
 }
 
 .control-select--compact {
-  max-width: 72px;
-  padding: 6px 20px 6px 7px;
+  max-width: 68px;
+  padding: 6px 19px 6px 6px;
   font-family: var(--font-mono);
-  font-size: 0.75rem;
+  font-size: 0.74rem;
 }
 
 .control-select:hover,
@@ -201,18 +201,22 @@ body {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  height: 33px;
-  padding: 0 8px;
+  height: 32px;
+  padding: 0 7px;
   background: var(--bg-surface-elevated);
   color: var(--text-primary);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
   font-family: var(--font-sans);
-  font-size: 0.78rem;
+  font-size: 0.77rem;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
   transition: background-color var(--transition-fast), transform 80ms ease, border-color var(--transition-fast);
+}
+
+.btn[hidden] {
+  display: none;
 }
 
 .btn:hover {
@@ -224,11 +228,33 @@ body {
   transform: translateY(1px);
 }
 
+.btn-upload {
+  background: hsl(152, 62%, 34%);
+  color: #ffffff;
+  border-color: transparent;
+  font-weight: 700;
+  padding: 0 9px;
+}
+
+.btn-upload:hover {
+  background: hsl(152, 65%, 29%);
+  border-color: transparent;
+}
+
+.btn-danger-subtle {
+  color: hsl(355, 75%, 72%);
+}
+
+.btn-danger-subtle:hover {
+  background: hsla(355, 76%, 50%, 0.2);
+  color: #ffffff;
+}
+
 .btn-play {
   background: var(--rh-primary);
   color: #ffffff;
   border-color: transparent;
-  padding: 0 12px;
+  padding: 0 10px;
   font-weight: 700;
 }
 
@@ -247,9 +273,9 @@ body {
 }
 
 .btn-icon {
-  width: 32px;
+  width: 29px;
   padding: 0;
-  font-size: 0.98rem;
+  font-size: 0.94rem;
 }
 
 .btn.is-active {
@@ -619,6 +645,65 @@ body {
 
 .hide-note-hints .staff-note-hint {
   display: none;
+}
+
+/* Toast Notification & Drag-and-Drop Overlay */
+.app-toast {
+  position: absolute;
+  left: 16px;
+  bottom: 12px;
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  background: hsl(215, 24%, 14%);
+  color: var(--text-primary);
+  font-size: 0.82rem;
+  font-weight: 600;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.26);
+  z-index: 12;
+}
+
+.app-toast.is-error {
+  background: hsl(355, 72%, 40%);
+  color: #ffffff;
+}
+
+.app-toast[hidden] {
+  display: none;
+}
+
+.drop-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(12, 17, 24, 0.78);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  z-index: 80;
+}
+
+.drop-overlay[hidden] {
+  display: none;
+}
+
+.drop-overlay-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 28px 36px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-topbar);
+  border: 2px dashed hsl(193, 80%, 48%);
+  color: var(--text-primary);
+  text-align: center;
+  font-size: 1rem;
+}
+
+.drop-overlay-box span {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
 }
 
 /* Completion Banner inside Stage */

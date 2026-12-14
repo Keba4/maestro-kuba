@@ -1,13 +1,23 @@
-import { DEMO_SONGS } from './songs.js?v=3';
-import { computeKeyboardRange, midiToNoteInfo } from './music.js?v=3';
-import { PianoAudio } from './audio.js?v=3';
-import { MidiController } from './midi.js?v=3';
-import { PianoKeyboard } from './piano.js?v=3';
-import { StaffRenderer } from './staff.js?v=3';
+import { DEMO_SONGS } from './songs.js?v=4';
+import { computeKeyboardRange, midiToNoteInfo } from './music.js?v=4';
+import { PianoAudio } from './audio.js?v=4';
+import { MidiController } from './midi.js?v=4';
+import { PianoKeyboard } from './piano.js?v=4';
+import { StaffRenderer } from './staff.js?v=4';
+import { parseMusicXmlFile } from './musicxml.js?v=4';
+import {
+  loadCustomSongs,
+  saveCustomSong,
+  deleteCustomSong,
+  getLastSelectedSongId,
+  setLastSelectedSongId,
+} from './storage.js?v=4';
 
 class MaestroKubaApp {
   constructor() {
-    this.songs = DEMO_SONGS;
+    this.demoSongs = DEMO_SONGS;
+    this.customSongs = [];
+    this.songs = [...this.demoSongs];
     this.currentSong = this.songs[0];
 
     this.mode = 'wait'; // 'wait' | 'free'
@@ -20,8 +30,9 @@ class MaestroKubaApp {
     this.isPlaying = false;
     this.tempoFactor = 1.0;
     this.playTimer = null;
-    this.releaseTimers = new Map(); // midi -> timeoutId
+    this.releaseTimers = new Map();
     this.playbackPressedMidis = new Set();
+    this.toastTimer = null;
 
     // A-B Loop State
     this.loop = {
@@ -41,6 +52,12 @@ class MaestroKubaApp {
 
     this.dom = {
       songSelect: document.getElementById('song-select'),
+      xmlFileInput: document.getElementById('xml-file-input'),
+      btnUploadXml: document.getElementById('btn-upload-xml'),
+      btnDeleteSong: document.getElementById('btn-delete-song'),
+      dropOverlay: document.getElementById('drop-overlay'),
+      appToast: document.getElementById('app-toast'),
+
       btnPlay: document.getElementById('btn-play'),
       tempoSelect: document.getElementById('tempo-select'),
       btnRestart: document.getElementById('btn-restart'),
@@ -124,17 +141,26 @@ class MaestroKubaApp {
     this.init();
   }
 
-  init() {
-    this.songs.forEach((song) => {
-      const opt = document.createElement('option');
-      opt.value = song.id;
-      opt.textContent = song.title;
-      this.dom.songSelect.appendChild(opt);
-    });
-
+  async init() {
     this.bindUIEvents();
-    this.loadSong(this.songs[0].id);
+    this.bindDragAndDrop();
+
+    // Render initial built-in library immediately so UI never waits for IndexedDB
+    this.rebuildSongDropdown();
+    this.loadSong(this.songs[0].id, false);
     this.midi.init();
+
+    // Load saved custom MusicXML songs from IndexedDB
+    const savedCustom = await loadCustomSongs();
+    if (savedCustom.length > 0) {
+      this.customSongs = savedCustom;
+      this.rebuildSongDropdown();
+    }
+
+    const lastId = getLastSelectedSongId();
+    if (lastId && this.songs.some((s) => s.id === lastId)) {
+      this.loadSong(lastId, false);
+    }
 
     window.addEventListener('resize', () => {
       this.staff.renderSong(
@@ -147,10 +173,158 @@ class MaestroKubaApp {
     });
   }
 
+  rebuildSongDropdown(selectedId = this.currentSong?.id) {
+    this.songs = [...this.customSongs, ...this.demoSongs];
+    this.dom.songSelect.innerHTML = '';
+
+    if (this.customSongs.length > 0) {
+      const customGroup = document.createElement('optgroup');
+      customGroup.label = 'Moje skladby (MusicXML)';
+      for (const song of this.customSongs) {
+        const opt = document.createElement('option');
+        opt.value = song.id;
+        opt.textContent = `★ ${song.title}`;
+        if (song.id === selectedId) opt.selected = true;
+        customGroup.appendChild(opt);
+      }
+      this.dom.songSelect.appendChild(customGroup);
+
+      const demoGroup = document.createElement('optgroup');
+      demoGroup.label = 'Ukázkové skladby';
+      for (const song of this.demoSongs) {
+        const opt = document.createElement('option');
+        opt.value = song.id;
+        opt.textContent = song.title;
+        if (song.id === selectedId) opt.selected = true;
+        demoGroup.appendChild(opt);
+      }
+      this.dom.songSelect.appendChild(demoGroup);
+    } else {
+      for (const song of this.demoSongs) {
+        const opt = document.createElement('option');
+        opt.value = song.id;
+        opt.textContent = song.title;
+        if (song.id === selectedId) opt.selected = true;
+        this.dom.songSelect.appendChild(opt);
+      }
+    }
+  }
+
+  showToast(message, isError = false, durationMs = 4200) {
+    if (!this.dom.appToast) return;
+    clearTimeout(this.toastTimer);
+    this.dom.appToast.textContent = message;
+    this.dom.appToast.classList.toggle('is-error', isError);
+    this.dom.appToast.hidden = false;
+    this.toastTimer = setTimeout(() => {
+      this.dom.appToast.hidden = true;
+    }, durationMs);
+  }
+
+  async handleUploadedFiles(fileList) {
+    const files = Array.from(fileList || []);
+    if (files.length === 0) return;
+
+    let lastImportedSong = null;
+    let importedCount = 0;
+
+    for (const file of files) {
+      try {
+        const parsedSong = await parseMusicXmlFile(file);
+        const savedSong = await saveCustomSong(parsedSong);
+        // Update in-memory list
+        this.customSongs = [
+          savedSong,
+          ...this.customSongs.filter((s) => s.id !== savedSong.id),
+        ];
+        lastImportedSong = savedSong;
+        importedCount += 1;
+      } catch (err) {
+        console.error('MusicXML import error:', err);
+        this.showToast(`Chyba při nahrávání (${file.name}): ${err.message || err}`, true, 5600);
+      }
+    }
+
+    if (lastImportedSong) {
+      this.rebuildSongDropdown(lastImportedSong.id);
+      this.loadSong(lastImportedSong.id);
+      const totalMeasures =
+        lastImportedSong.steps[lastImportedSong.steps.length - 1]?.measure || 1;
+      if (importedCount === 1) {
+        this.showToast(
+          `✓ Nahrána skladba: ${lastImportedSong.title} (${totalMeasures} taktů, ${lastImportedSong.steps.length} kroků)`
+        );
+      } else {
+        this.showToast(`✓ Nahráno ${importedCount} skladeb do tvé knihovny.`);
+      }
+    }
+  }
+
+  async handleDeleteCurrentSong() {
+    if (!this.currentSong?.isCustom) return;
+    const removedTitle = this.currentSong.title;
+    const removedId = this.currentSong.id;
+
+    await deleteCustomSong(removedId);
+    this.customSongs = this.customSongs.filter((s) => s.id !== removedId);
+    const nextSong = this.customSongs[0] || this.demoSongs[0];
+    this.rebuildSongDropdown(nextSong.id);
+    this.loadSong(nextSong.id);
+    this.showToast(`Skladba „${removedTitle}“ byla odebrána z knihovny.`);
+  }
+
+  bindDragAndDrop() {
+    let dragDepth = 0;
+
+    window.addEventListener('dragenter', (e) => {
+      if (!e.dataTransfer?.types?.includes('Files')) return;
+      e.preventDefault();
+      dragDepth += 1;
+      if (this.dom.dropOverlay) this.dom.dropOverlay.hidden = false;
+    });
+
+    window.addEventListener('dragover', (e) => {
+      if (!e.dataTransfer?.types?.includes('Files')) return;
+      e.preventDefault();
+    });
+
+    window.addEventListener('dragleave', () => {
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0 && this.dom.dropOverlay) {
+        this.dom.dropOverlay.hidden = true;
+      }
+    });
+
+    window.addEventListener('drop', (e) => {
+      dragDepth = 0;
+      if (this.dom.dropOverlay) this.dom.dropOverlay.hidden = true;
+      if (!e.dataTransfer?.files?.length) return;
+      e.preventDefault();
+      this.handleUploadedFiles(e.dataTransfer.files);
+    });
+  }
+
   bindUIEvents() {
     this.dom.songSelect.addEventListener('change', (e) => {
       this.loadSong(e.target.value);
     });
+
+    this.dom.btnUploadXml.addEventListener('click', () => {
+      this.dom.xmlFileInput.value = '';
+      this.dom.xmlFileInput.click();
+    });
+
+    this.dom.xmlFileInput.addEventListener('change', (e) => {
+      if (e.target.files?.length) {
+        this.handleUploadedFiles(e.target.files);
+      }
+    });
+
+    if (this.dom.btnDeleteSong) {
+      this.dom.btnDeleteSong.addEventListener('click', () => {
+        this.handleDeleteCurrentSong();
+      });
+    }
 
     this.dom.btnPlay.addEventListener('click', () => this.togglePlayback());
     this.dom.tempoSelect.addEventListener('change', (e) => {
@@ -250,11 +424,20 @@ class MaestroKubaApp {
     });
   }
 
-  loadSong(songId) {
+  loadSong(songId, persistSelection = true) {
     const found = this.songs.find((s) => s.id === songId);
     if (!found) return;
     this.stopPlayback();
     this.currentSong = found;
+    this.dom.songSelect.value = found.id;
+
+    if (this.dom.btnDeleteSong) {
+      this.dom.btnDeleteSong.hidden = !found.isCustom;
+    }
+
+    if (persistSelection) {
+      setLastSelectedSongId(found.id);
+    }
 
     const measures = this.getUniqueMeasures();
     const defaultToMeasure = measures.length >= 2 ? measures[1] : measures[0];
@@ -426,12 +609,11 @@ class MaestroKubaApp {
     const stepBeats = step.beats || 1;
     const bpm = this.currentSong.bpm || 96;
     const msPerBeat = (60 / (bpm * this.tempoFactor)) * 1000;
-    const stepMs = Math.max(115, Math.round(stepBeats * msPerBeat));
+    const stepMs = Math.max(110, Math.round(stepBeats * msPerBeat));
 
     const routeToHardwarePiano = Boolean(this.midi.hasActivePianoOutput?.());
 
     for (const note of activeNotes) {
-      // Cancel any pending release on this exact key before re-striking
       const prevTimer = this.releaseTimers.get(note.midi);
       if (prevTimer) {
         clearTimeout(prevTimer);
@@ -439,8 +621,8 @@ class MaestroKubaApp {
       }
 
       const noteBeats = note.beats ?? stepBeats;
-      const noteDurationMs = Math.max(115, Math.round(noteBeats * msPerBeat));
-      const gateMs = Math.max(75, Math.round(noteDurationMs * 0.88));
+      const noteDurationMs = Math.max(110, Math.round(noteBeats * msPerBeat));
+      const gateMs = Math.max(70, Math.round(noteDurationMs * 0.88));
       const velocity = note.hand === 'left' ? 76 : 92;
 
       this.keyboard.setKeyPressed(note.midi, true);
@@ -479,7 +661,7 @@ class MaestroKubaApp {
         } else {
           this.stopPlayback();
           this.dom.completionTitle.textContent = 'Ukázka přehrána!';
-          this.dom.completionSummary.textContent = 'Teď to zkus zahrát sám v režimu Čekat na mě.';
+          this.dom.completionSummary.textContent = 'Teď to zkus zahrát sám v režimu Čekat.';
           this.dom.completionBanner.hidden = false;
           this.currentStepIndex = minStep;
           this.syncLessonUI();
