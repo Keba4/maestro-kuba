@@ -1,17 +1,17 @@
-import { DEMO_SONGS } from './songs.js?v=5';
-import { computeKeyboardRange, midiToNoteInfo } from './music.js?v=5';
-import { PianoAudio } from './audio.js?v=5';
-import { MidiController } from './midi.js?v=5';
-import { PianoKeyboard } from './piano.js?v=5';
-import { StaffRenderer } from './staff.js?v=5';
-import { parseMusicXmlFile } from './musicxml.js?v=5';
+import { DEMO_SONGS } from './songs.js?v=6';
+import { computeKeyboardRange, midiToNoteInfo } from './music.js?v=6';
+import { PianoAudio } from './audio.js?v=6';
+import { MidiController } from './midi.js?v=6';
+import { PianoKeyboard } from './piano.js?v=6';
+import { StaffRenderer } from './staff.js?v=6';
+import { parseMusicXmlFile } from './musicxml.js?v=6';
 import {
   loadCustomSongs,
   saveCustomSong,
   deleteCustomSong,
   getLastSelectedSongId,
   setLastSelectedSongId,
-} from './storage.js?v=5';
+} from './storage.js?v=6';
 
 class MaestroKubaApp {
   constructor() {

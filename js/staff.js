@@ -1,10 +1,10 @@
-import { midiToNoteInfo } from './music.js?v=5';
+import { midiToNoteInfo } from './music.js?v=6';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const VIEW_HEIGHT = 236;
-const HALF_SPACE = 6.8;
-const TREBLE_C4_Y = 109;
-const BASS_C4_Y = 135;
+const VIEW_HEIGHT = 280;
+const HALF_SPACE = 6.3;
+const TREBLE_C4_Y = 132;
+const BASS_C4_Y = 154;
 const PLAYHEAD_X = 172;
 
 const COLOR_RH = 'hsl(193, 84%, 37%)';
@@ -53,11 +53,19 @@ function beatToHorizontalSpacing(beats = 1) {
   return Math.round(34 + Math.pow(b, 0.82) * 48);
 }
 
+function shiftToLabel(shift) {
+  if (shift === 1) return '8va';
+  if (shift === 2) return '15ma';
+  if (shift === -1) return '8vb';
+  if (shift === -2) return '15mb';
+  return '';
+}
+
 /**
  * High-Performance Virtualized Classical Grand Staff Renderer (Treble + Bass).
- * Only mounts SVG DOM nodes for measures, notes, and beams currently inside the visible
- * sliding viewport window (~25–40 steps), enabling effortless 60 FPS playback even on
- * 300-measure / 3,000-note two-hand pieces like Interstellar on Android tablets.
+ * - Automatic 8va / 15ma (E6..C8) and 8vb / 15mb (B1..A0) octave-shift brackets
+ *   keep all 88 Yamaha P-45 keys cleanly inside the viewport at full readable note size.
+ * - Sliding-window virtualization mounts only ~25–40 visible steps for 60 FPS playback.
  */
 export class StaffRenderer {
   constructor(svgElement, { onSelectStep }) {
@@ -69,20 +77,25 @@ export class StaffRenderer {
     this.barsLayer = null;
     this.stepsLayer = null;
     this.beamsLayer = null;
+    this.octaveLayer = null;
 
     this.steps = [];
     this.stepPositions = [];
     this.measureBars = [];
     this.allBeamSpecs = [];
+    this.octaveSpans = [];
+    this.rhShiftByStep = new Map(); // stepIndex -> -2|-1|0|1|2
+    this.lhShiftByStep = new Map();
     this.rhBeamedMap = new Map();
     this.lhBeamedMap = new Map();
     this.handFilter = 'both';
     this.timeSignature = [4, 4];
     this.showNoteHints = true;
 
-    this.mountedSteps = new Map(); // stepIndex -> <g>
-    this.mountedBars = new Map(); // barIndex -> <g>
-    this.mountedBeams = new Map(); // beamIndex -> <g>
+    this.mountedSteps = new Map();
+    this.mountedBars = new Map();
+    this.mountedBeams = new Map();
+    this.mountedOctaves = new Map();
 
     this.currentStepIndex = 0;
     this.lastOpacityStepIndex = -1;
@@ -136,28 +149,123 @@ export class StaffRenderer {
     };
   }
 
-  noteY(noteOrMidi, hand) {
-    const { stepFromC4 } = this.resolveNoteVisualInfo(noteOrMidi);
-    const refY = hand === 'left' ? BASS_C4_Y : TREBLE_C4_Y;
-    return refY - stepFromC4 * HALF_SPACE;
+  getOctaveShiftForStep(stepIndex, hand) {
+    const map = hand === 'left' ? this.lhShiftByStep : this.rhShiftByStep;
+    return map.get(stepIndex) || 0;
   }
 
-  getLedgerSteps(stepFromC4, hand) {
+  /**
+   * Returns displayed diatonic step after applying 8va (-7), 15ma (-14), 8vb (+7), or 15mb (+14).
+   */
+  displayedStepFromC4(rawStepFromC4, octaveShift = 0) {
+    return rawStepFromC4 - octaveShift * 7;
+  }
+
+  noteYFromDisplayedStep(displayStep, hand) {
+    const refY = hand === 'left' ? BASS_C4_Y : TREBLE_C4_Y;
+    return refY - displayStep * HALF_SPACE;
+  }
+
+  noteY(noteOrMidi, hand, octaveShift = 0) {
+    const { stepFromC4 } = this.resolveNoteVisualInfo(noteOrMidi);
+    return this.noteYFromDisplayedStep(this.displayedStepFromC4(stepFromC4, octaveShift), hand);
+  }
+
+  getLedgerSteps(displayStep, hand) {
     const ledgers = [];
     if (hand === 'right') {
-      if (stepFromC4 <= 0) {
-        for (let s = 0; s >= stepFromC4; s -= 2) ledgers.push(s);
-      } else if (stepFromC4 >= 12) {
-        for (let s = 12; s <= stepFromC4; s += 2) ledgers.push(s);
+      if (displayStep <= 0) {
+        for (let s = 0; s >= displayStep; s -= 2) ledgers.push(s);
+      } else if (displayStep >= 12) {
+        for (let s = 12; s <= displayStep; s += 2) ledgers.push(s);
       }
     } else {
-      if (stepFromC4 >= 0) {
-        for (let s = 0; s <= stepFromC4; s += 2) ledgers.push(s);
-      } else if (stepFromC4 <= -12) {
-        for (let s = -12; s >= stepFromC4; s -= 2) ledgers.push(s);
+      if (displayStep >= 0) {
+        for (let s = 0; s <= displayStep; s += 2) ledgers.push(s);
+      } else if (displayStep <= -12) {
+        for (let s = -12; s >= displayStep; s -= 2) ledgers.push(s);
       }
     }
     return ledgers;
+  }
+
+  /**
+   * Detects extreme high notes (E6..C8 -> 8va / 15ma) and extreme low notes (B1..A0 -> 8vb / 15mb)
+   * per hand and groups consecutive shifted notes into continuous engraved octave brackets.
+   */
+  computeOctaveShiftsAndSpans(steps, hand) {
+    const shiftMap = new Map();
+    const spans = [];
+
+    // 1. Determine required octave shift per step for this hand
+    for (let idx = 0; idx < steps.length; idx++) {
+      const handNotes = steps[idx].notes.filter((n) => n.hand === hand);
+      if (handNotes.length === 0) continue;
+
+      const diatonicSteps = handNotes.map((n) => this.resolveNoteVisualInfo(n).stepFromC4);
+      const maxStep = Math.max(...diatonicSteps);
+      const minStep = Math.min(...diatonicSteps);
+
+      let shift = 0;
+      if (hand === 'right') {
+        if (maxStep >= 23) shift = 2; // E7..C8 -> 15ma
+        else if (maxStep >= 16) shift = 1; // E6..D7 -> 8va
+        else if (minStep <= -12) shift = -1; // Rare very low RH -> 8vb
+      } else {
+        if (minStep <= -22) shift = -2; // B0..A0 -> 15mb
+        else if (minStep <= -15) shift = -1; // B1..C1 -> 8vb
+        else if (maxStep >= 12) shift = 1; // Rare very high LH -> 8va
+      }
+
+      if (shift !== 0) {
+        shiftMap.set(idx, shift);
+      }
+    }
+
+    // 2. Group consecutive shifted notes of this hand into continuous spans
+    //    (bridging over steps where only the other hand plays so a melody's 8va stays unbroken)
+    let activeSpan = null;
+    for (let idx = 0; idx < steps.length; idx++) {
+      const handNotes = steps[idx].notes.filter((n) => n.hand === hand);
+      if (handNotes.length === 0) {
+        // Other hand only — keep activeSpan open across brief gaps within the same or adjacent measure
+        continue;
+      }
+
+      const shift = shiftMap.get(idx) || 0;
+      if (shift !== 0) {
+        if (
+          activeSpan &&
+          activeSpan.shift === shift &&
+          steps[idx].measure - steps[activeSpan.endStep].measure <= 1
+        ) {
+          activeSpan.endStep = idx;
+        } else {
+          if (activeSpan) spans.push(activeSpan);
+          activeSpan = {
+            hand,
+            shift,
+            label: shiftToLabel(shift),
+            startStep: idx,
+            endStep: idx,
+          };
+        }
+      } else if (activeSpan) {
+        spans.push(activeSpan);
+        activeSpan = null;
+      }
+    }
+    if (activeSpan) spans.push(activeSpan);
+
+    // Precompute world X coordinates for sliding-window virtualization
+    for (const span of spans) {
+      const startX = this.stepPositions[span.startStep] ?? PLAYHEAD_X;
+      const endX = this.stepPositions[span.endStep] ?? startX;
+      span.x1 = startX - 18;
+      span.x2 = endX + 18;
+    }
+
+    return { shiftMap, spans };
   }
 
   computeStepPositions(steps) {
@@ -237,11 +345,17 @@ export class StaffRenderer {
       }
 
       const dur = classifyDuration(handNotes[0].beats ?? step.beats ?? 1);
-      const prevMeasure =
-        currentRun.length > 0 ? steps[currentRun[currentRun.length - 1].stepIndex].measure : null;
+      const prevItem = currentRun.length > 0 ? currentRun[currentRun.length - 1] : null;
+      const prevMeasure = prevItem ? steps[prevItem.stepIndex].measure : null;
+      const shift = this.getOctaveShiftForStep(idx, hand);
+      const prevShift = prevItem ? prevItem.octaveShift : shift;
 
-      if (dur.beams >= 1 && (prevMeasure === null || step.measure === prevMeasure)) {
-        currentRun.push({ stepIndex: idx, notes: handNotes, dur });
+      if (
+        dur.beams >= 1 &&
+        (prevMeasure === null || step.measure === prevMeasure) &&
+        shift === prevShift
+      ) {
+        currentRun.push({ stepIndex: idx, notes: handNotes, dur, octaveShift: shift });
         if (currentRun.length === maxPerGroup) {
           flushRun();
         }
@@ -252,24 +366,30 @@ export class StaffRenderer {
     flushRun();
 
     const middleStep = hand === 'left' ? -6 : 6;
-    const RX = 7.6;
-    const STEM_LEN = 36;
+    const RX = 7.4;
+    const STEM_LEN = 34;
 
     for (const group of groups) {
-      const allInfos = group.items.flatMap((it) =>
-        it.notes.map((n) => this.resolveNoteVisualInfo(n))
+      const allDisplayedSteps = group.items.flatMap((it) =>
+        it.notes.map((n) =>
+          this.displayedStepFromC4(this.resolveNoteVisualInfo(n).stepFromC4, it.octaveShift)
+        )
       );
-      const avgStep = allInfos.reduce((acc, inf) => acc + inf.stepFromC4, 0) / allInfos.length;
-      const allYs = group.items.flatMap((it) => it.notes.map((n) => this.noteY(n, hand)));
+      const avgStep =
+        allDisplayedSteps.reduce((acc, s) => acc + s, 0) / allDisplayedSteps.length;
+      const allYs = group.items.flatMap((it) =>
+        it.notes.map((n) => this.noteY(n, hand, it.octaveShift))
+      );
       const groupMinY = Math.min(...allYs);
       const groupMaxY = Math.max(...allYs);
+
       let stemDir = avgStep >= middleStep ? -1 : 1;
-      if (stemDir === -1 && groupMaxY + STEM_LEN > VIEW_HEIGHT - 16) stemDir = 1;
-      if (stemDir === 1 && groupMinY - STEM_LEN < 16) stemDir = -1;
+      if (stemDir === -1 && groupMaxY + STEM_LEN > VIEW_HEIGHT - 26) stemDir = 1;
+      if (stemDir === 1 && groupMinY - STEM_LEN < 30) stemDir = -1;
       group.stemDir = stemDir;
 
       for (const item of group.items) {
-        const ys = item.notes.map((n) => this.noteY(n, hand));
+        const ys = item.notes.map((n) => this.noteY(n, hand, item.octaveShift));
         item.topY = Math.min(...ys);
         item.bottomY = Math.max(...ys);
         const cx = this.stepPositions[item.stepIndex];
@@ -285,20 +405,20 @@ export class StaffRenderer {
       let yEnd = first.rawTipY + clampedDelta;
       const spanX = Math.max(1, last.stemX - first.stemX);
 
-      let shift = 0;
+      let shiftY = 0;
       for (const item of group.items) {
         const t = (item.stemX - first.stemX) / spanX;
         const beamY = y0 + t * (yEnd - y0);
         if (stemDir === 1) {
           const clearance = item.topY - beamY;
-          if (clearance < 26) shift = Math.min(shift, -(26 - clearance));
+          if (clearance < 24) shiftY = Math.min(shiftY, -(24 - clearance));
         } else {
           const clearance = beamY - item.bottomY;
-          if (clearance < 26) shift = Math.max(shift, 26 - clearance);
+          if (clearance < 24) shiftY = Math.max(shiftY, 24 - clearance);
         }
       }
-      y0 += shift;
-      yEnd += shift;
+      y0 += shiftY;
+      yEnd += shiftY;
 
       group.y0 = y0;
       group.yEnd = yEnd;
@@ -317,13 +437,13 @@ export class StaffRenderer {
   renderNotehead(cx, cy, dur, color) {
     const g = svgEl('g');
     if (dur.type === 'whole') {
-      g.appendChild(svgEl('ellipse', { cx, cy, rx: 8.8, ry: 5.7, fill: color }));
+      g.appendChild(svgEl('ellipse', { cx, cy, rx: 8.4, ry: 5.4, fill: color }));
       g.appendChild(
         svgEl('ellipse', {
           cx,
           cy,
-          rx: 4.7,
-          ry: 3.4,
+          rx: 4.5,
+          ry: 3.2,
           fill: PAPER_BG,
           transform: `rotate(-22 ${cx} ${cy})`,
         })
@@ -333,8 +453,8 @@ export class StaffRenderer {
         svgEl('ellipse', {
           cx,
           cy,
-          rx: 8.0,
-          ry: 5.6,
+          rx: 7.7,
+          ry: 5.3,
           fill: color,
           transform: `rotate(-18 ${cx} ${cy})`,
         })
@@ -343,8 +463,8 @@ export class StaffRenderer {
         svgEl('ellipse', {
           cx,
           cy,
-          rx: 5.2,
-          ry: 2.6,
+          rx: 5.0,
+          ry: 2.5,
           fill: PAPER_BG,
           transform: `rotate(-18 ${cx} ${cy})`,
         })
@@ -354,8 +474,8 @@ export class StaffRenderer {
         svgEl('ellipse', {
           cx,
           cy,
-          rx: 7.7,
-          ry: 5.4,
+          rx: 7.4,
+          ry: 5.2,
           fill: color,
           transform: `rotate(-18 ${cx} ${cy})`,
         })
@@ -385,6 +505,8 @@ export class StaffRenderer {
   renderHandChord({ stepIndex, cx, handNotes, stepBeats, hand, beamedStepMap }) {
     const color = hand === 'left' ? COLOR_LH : COLOR_RH;
     const isMutedHand = this.handFilter !== 'both' && hand !== this.handFilter;
+    const octaveShift = this.getOctaveShiftForStep(stepIndex, hand);
+
     const g = svgEl('g', {
       class: 'staff-note-group',
       opacity: isMutedHand ? '0.24' : '1',
@@ -395,16 +517,19 @@ export class StaffRenderer {
     const dur = classifyDuration(noteBeats);
     const middleStep = hand === 'left' ? -6 : 6;
     const infos = sorted.map((n) => this.resolveNoteVisualInfo(n));
-    const ys = sorted.map((n) => this.noteY(n, hand));
+    const displaySteps = infos.map((inf) =>
+      this.displayedStepFromC4(inf.stepFromC4, octaveShift)
+    );
+    const ys = displaySteps.map((ds) => this.noteYFromDisplayedStep(ds, hand));
     const topY = Math.min(...ys);
     const bottomY = Math.max(...ys);
 
     const beamGroup = beamedStepMap.get(stepIndex);
-    const avgStep = infos.reduce((acc, i) => acc + i.stepFromC4, 0) / infos.length;
+    const avgStep = displaySteps.reduce((acc, s) => acc + s, 0) / displaySteps.length;
     let stemDir = beamGroup ? beamGroup.stemDir : avgStep >= middleStep ? -1 : 1;
     if (!beamGroup) {
-      if (stemDir === -1 && bottomY + 36 > VIEW_HEIGHT - 16) stemDir = 1;
-      if (stemDir === 1 && topY - 36 < 16) stemDir = -1;
+      if (stemDir === -1 && bottomY + 34 > VIEW_HEIGHT - 26) stemDir = 1;
+      if (stemDir === 1 && topY - 34 < 30) stemDir = -1;
     }
 
     // 1. Subtle Sustain Bar only when a note holds across subsequent steps of the other hand
@@ -415,10 +540,10 @@ export class StaffRenderer {
         g.appendChild(
           svgEl('rect', {
             x: cx + startOffset,
-            y: cy - 2.1,
+            y: cy - 2.0,
             width: sustainPx,
-            height: 4.2,
-            rx: 2.1,
+            height: 4.0,
+            rx: 2.0,
             fill: color,
             opacity: '0.18',
           })
@@ -426,22 +551,22 @@ export class StaffRenderer {
       }
     }
 
-    // 2. Ledger Lines (e.g. Middle C4)
+    // 2. Ledger Lines (using shifted displayStep!)
     const refY = hand === 'left' ? BASS_C4_Y : TREBLE_C4_Y;
     const drawnLedgers = new Set();
-    for (const info of infos) {
-      for (const lStep of this.getLedgerSteps(info.stepFromC4, hand)) {
+    for (const dStep of displaySteps) {
+      for (const lStep of this.getLedgerSteps(dStep, hand)) {
         if (drawnLedgers.has(lStep)) continue;
         drawnLedgers.add(lStep);
         const ly = refY - lStep * HALF_SPACE;
         g.appendChild(
           svgEl('line', {
-            x1: cx - 14,
+            x1: cx - 13.5,
             y1: ly,
-            x2: cx + 14,
+            x2: cx + 13.5,
             y2: ly,
             stroke: 'rgba(28, 36, 48, 0.48)',
-            'stroke-width': 1.5,
+            'stroke-width': 1.45,
           })
         );
       }
@@ -450,16 +575,17 @@ export class StaffRenderer {
     // 3. Accidentals (♯ / ♭), Noteheads, and Augmentation Dots
     sorted.forEach((note, i) => {
       const info = infos[i];
+      const dStep = displaySteps[i];
       const cy = ys[i];
 
       if (info.accidental) {
         const isFlat = info.accidental.includes('♭');
         const accEl = svgEl('text', {
-          x: cx - 15,
+          x: cx - 14.5,
           y: isFlat ? cy + 4.2 : cy + 5,
           fill: color,
           'text-anchor': 'middle',
-          'font-size': isFlat ? '16' : '15',
+          'font-size': isFlat ? '15.5' : '14.5',
           'font-weight': '700',
           'font-family': 'Plus Jakarta Sans, serif',
         });
@@ -470,15 +596,15 @@ export class StaffRenderer {
       g.appendChild(this.renderNotehead(cx, cy, dur, color));
 
       if (dur.dotted) {
-        const dotY = info.stepFromC4 % 2 === 0 ? cy - 3.4 : cy;
-        g.appendChild(svgEl('circle', { cx: cx + 13.5, cy: dotY, r: 2.3, fill: color }));
+        const dotY = dStep % 2 === 0 ? cy - 3.2 : cy;
+        g.appendChild(svgEl('circle', { cx: cx + 13, cy: dotY, r: 2.2, fill: color }));
       }
     });
 
     // 4. Stem & Isolated Flag
     if (dur.hasStem) {
-      const RX = 7.6;
-      const STEM_LEN = 36;
+      const RX = 7.4;
+      const STEM_LEN = 34;
       const stemX = stemDir === 1 ? cx + RX - 1.0 : cx - RX + 1.0;
       const startY = stemDir === 1 ? bottomY - 1.2 : topY + 1.2;
       let tipY = stemDir === 1 ? topY - STEM_LEN : bottomY + STEM_LEN;
@@ -495,7 +621,7 @@ export class StaffRenderer {
           x2: stemX,
           y2: tipY,
           stroke: color,
-          'stroke-width': 1.85,
+          'stroke-width': 1.8,
           'stroke-linecap': 'round',
         })
       );
@@ -505,28 +631,34 @@ export class StaffRenderer {
       }
     }
 
-    // 5. Crisp Unstroked Helper Label (10x faster rasterization than paint-order:stroke in Blink!)
+    // 5. Crisp Helper Label — automatically includes true octave number (e.g. C7, G1) when shifted by 8va/8vb!
+    const formatNoteHint = (note, info) => {
+      const pitchText = octaveShift !== 0 ? `${info.pitchName}${info.octave}` : info.pitchName;
+      return note.finger ? `${pitchText}·${note.finger}` : pitchText;
+    };
+
     const hintGroup = svgEl('g', { class: 'staff-note-hint' });
     const placeAbove = !dur.hasStem ? hand === 'right' : stemDir === -1;
+    const minHintY = octaveShift > 0 ? 33 : 20;
+    const maxHintY = octaveShift < 0 ? VIEW_HEIGHT - 22 : VIEW_HEIGHT - 6;
+
     const wouldClipVertically =
       sorted.length >= 2 &&
       (placeAbove
-        ? topY - 10 - (sorted.length - 1) * 11 < 12
-        : bottomY + 17 + (sorted.length - 1) * 11 > VIEW_HEIGHT - 4);
+        ? topY - 10 - (sorted.length - 1) * 11 < minHintY
+        : bottomY + 16 + (sorted.length - 1) * 11 > maxHintY);
 
     if (wouldClipVertically) {
-      const joined = sorted
-        .map((note, i) => (note.finger ? `${infos[i].pitchName}·${note.finger}` : infos[i].pitchName))
-        .join(' ');
+      const joined = sorted.map((note, i) => formatNoteHint(note, infos[i])).join(' ');
       const hy = placeAbove
-        ? Math.max(12, topY - 10)
-        : Math.min(VIEW_HEIGHT - 5, bottomY + 16);
+        ? Math.max(minHintY, topY - 10)
+        : Math.min(maxHintY, bottomY + 15);
       const hintText = svgEl('text', {
         x: cx,
         y: hy,
         fill: color,
         'text-anchor': 'middle',
-        'font-size': '9.2',
+        'font-size': '9.1',
         'font-weight': '800',
         'font-family': 'JetBrains Mono, monospace',
       });
@@ -534,26 +666,96 @@ export class StaffRenderer {
       hintGroup.appendChild(hintText);
     } else {
       sorted.forEach((note, i) => {
-        const info = infos[i];
         const stackOffset = placeAbove ? -(sorted.length - 1 - i) * 11 : i * 11;
         const hy = placeAbove
-          ? Math.max(12, topY - 10 + stackOffset)
-          : Math.min(VIEW_HEIGHT - 5, bottomY + 17 + stackOffset);
+          ? Math.max(minHintY, topY - 10 + stackOffset)
+          : Math.min(maxHintY, bottomY + 16 + stackOffset);
 
         const hintText = svgEl('text', {
           x: cx,
           y: hy,
           fill: color,
           'text-anchor': 'middle',
-          'font-size': '9.6',
+          'font-size': '9.5',
           'font-weight': '800',
           'font-family': 'JetBrains Mono, monospace',
         });
-        hintText.textContent = note.finger ? `${info.pitchName}·${note.finger}` : info.pitchName;
+        hintText.textContent = formatNoteHint(note, infos[i]);
         hintGroup.appendChild(hintText);
       });
     }
     g.appendChild(hintGroup);
+
+    return g;
+  }
+
+  createOctaveSpanElement(span) {
+    const g = svgEl('g', { class: 'staff-octave-bracket' });
+    const color = span.hand === 'left' ? COLOR_LH : COLOR_RH;
+    const isMuted = this.handFilter !== 'both' && span.hand !== this.handFilter;
+    if (isMuted) {
+      g.setAttribute('opacity', '0.25');
+    }
+
+    const isUpper = span.shift > 0;
+    const railY = isUpper ? 21 : VIEW_HEIGHT - 12;
+    const badgeW = span.label.length >= 4 ? 33 : 27;
+    const badgeH = 14;
+    const badgeX = span.x1;
+    const badgeY = railY - badgeH / 2;
+
+    // Crisp engraved 8va / 15ma / 8vb / 15mb pill badge
+    g.appendChild(
+      svgEl('rect', {
+        x: badgeX,
+        y: badgeY,
+        width: badgeW,
+        height: badgeH,
+        rx: 4,
+        fill: color,
+      })
+    );
+    const labelTxt = svgEl('text', {
+      x: badgeX + badgeW / 2,
+      y: railY + 3.6,
+      fill: '#ffffff',
+      'text-anchor': 'middle',
+      'font-size': '9.5',
+      'font-style': 'italic',
+      'font-weight': '800',
+      'font-family': 'Plus Jakarta Sans, sans-serif',
+    });
+    labelTxt.textContent = span.label;
+    g.appendChild(labelTxt);
+
+    // Dashed continuation bracket + end hook (┐ for 8va, ┘ for 8vb)
+    const lineStartX = badgeX + badgeW + 4;
+    const lineEndX = Math.max(lineStartX + 12, span.x2);
+
+    g.appendChild(
+      svgEl('line', {
+        x1: lineStartX,
+        y1: railY,
+        x2: lineEndX,
+        y2: railY,
+        stroke: color,
+        'stroke-width': 1.6,
+        'stroke-dasharray': '4 3',
+      })
+    );
+
+    const hookEndY = isUpper ? railY + 7 : railY - 7;
+    g.appendChild(
+      svgEl('line', {
+        x1: lineEndX,
+        y1: railY,
+        x2: lineEndX,
+        y2: hookEndY,
+        stroke: color,
+        'stroke-width': 1.7,
+        'stroke-linecap': 'round',
+      })
+    );
 
     return g;
   }
@@ -574,9 +776,9 @@ export class StaffRenderer {
     stepG.appendChild(
       svgEl('rect', {
         x: hitLeft,
-        y: 22,
+        y: 26,
         width: Math.max(36, hitRight - hitLeft),
-        height: VIEW_HEIGHT - 32,
+        height: VIEW_HEIGHT - 42,
         fill: 'transparent',
       })
     );
@@ -636,10 +838,10 @@ export class StaffRenderer {
         })
       );
       const mLabel = svgEl('text', {
-        x: bar.x + 14,
-        y: 13,
+        x: bar.x + 12,
+        y: 11,
         fill: 'rgba(42, 52, 68, 0.62)',
-        'font-size': '10.5',
+        'font-size': '10.2',
         'font-weight': '700',
         'font-family': 'Plus Jakarta Sans, sans-serif',
       });
@@ -648,9 +850,9 @@ export class StaffRenderer {
     } else if (bar.type === 'first-label') {
       const mLabel = svgEl('text', {
         x: bar.x,
-        y: 13,
+        y: 11,
         fill: 'rgba(42, 52, 68, 0.62)',
-        'font-size': '10.5',
+        'font-size': '10.2',
         'font-weight': '700',
         'font-family': 'Plus Jakarta Sans, sans-serif',
       });
@@ -691,7 +893,7 @@ export class StaffRenderer {
     const x2 = group.lastX + 0.9;
     const y1 = group.y0;
     const y2 = group.yEnd;
-    const inward = group.stemDir === 1 ? 4.4 : -4.4;
+    const inward = group.stemDir === 1 ? 4.3 : -4.3;
 
     g.appendChild(
       svgEl('polygon', {
@@ -701,8 +903,8 @@ export class StaffRenderer {
     );
 
     if (group.items.every((it) => it.dur.beams >= 2)) {
-      const offset2 = group.stemDir === 1 ? 7.2 : -7.2;
-      const inward2 = group.stemDir === 1 ? 3.8 : -3.8;
+      const offset2 = group.stemDir === 1 ? 7.0 : -7.0;
+      const inward2 = group.stemDir === 1 ? 3.7 : -3.7;
       g.appendChild(
         svgEl('polygon', {
           points: `${x1},${y1 + offset2} ${x2},${y2 + offset2} ${x2},${y2 + offset2 + inward2} ${x1},${y1 + offset2 + inward2}`,
@@ -724,19 +926,26 @@ export class StaffRenderer {
     this.mountedSteps.clear();
     this.mountedBars.clear();
     this.mountedBeams.clear();
+    this.mountedOctaves.clear();
     this.lastOpacityStepIndex = -1;
     this.svg.innerHTML = '';
     this.svg.classList.toggle('hide-note-hints', !this.showNoteHints);
 
     const rect = this.svg.getBoundingClientRect();
-    const aspect = rect.width > 0 && rect.height > 0 ? rect.width / rect.height : 5.5;
+    const aspect = rect.width > 0 && rect.height > 0 ? rect.width / rect.height : 5.2;
     const width = Math.max(760, Math.round(aspect * VIEW_HEIGHT));
     this.viewBoxWidth = width;
     this.svg.setAttribute('viewBox', `0 0 ${width} ${VIEW_HEIGHT}`);
 
-    // Precompute fast layout arrays in memory (O(N), ~1ms even for 3,000 steps)
+    // Precompute layout arrays + automatic 8va / 8vb shifts & spans + beams
     this.stepPositions = this.computeStepPositions(steps);
     this.measureBars = this.computeMeasureBars(steps, this.stepPositions);
+
+    const rhOct = this.computeOctaveShiftsAndSpans(steps, 'right');
+    const lhOct = this.computeOctaveShiftsAndSpans(steps, 'left');
+    this.rhShiftByStep = rhOct.shiftMap;
+    this.lhShiftByStep = lhOct.shiftMap;
+    this.octaveSpans = [...rhOct.spans, ...lhOct.spans];
 
     const rhBeams = this.computeBeamGroups(steps, 'right');
     const lhBeams = this.computeBeamGroups(steps, 'left');
@@ -777,17 +986,17 @@ export class StaffRenderer {
     // 2. Playhead Vertical Cursor ("TEĎ")
     const playheadBand = svgEl('rect', {
       x: PLAYHEAD_X - 25,
-      y: 26,
+      y: 30,
       width: 50,
-      height: VIEW_HEIGHT - 36,
+      height: VIEW_HEIGHT - 54,
       rx: 10,
       fill: 'rgba(16, 149, 184, 0.09)',
     });
     const playheadLine = svgEl('line', {
       x1: PLAYHEAD_X,
-      y1: 24,
+      y1: 28,
       x2: PLAYHEAD_X,
-      y2: VIEW_HEIGHT - 12,
+      y2: VIEW_HEIGHT - 24,
       stroke: 'hsl(193, 84%, 39%)',
       'stroke-width': 2.1,
       'stroke-dasharray': '4 3',
@@ -803,12 +1012,14 @@ export class StaffRenderer {
     this.barsLayer = svgEl('g', { class: 'staff-bars-layer' });
     this.stepsLayer = svgEl('g', { class: 'staff-steps-layer' });
     this.beamsLayer = svgEl('g', { class: 'staff-beams-layer' });
+    this.octaveLayer = svgEl('g', { class: 'staff-octave-layer' });
 
     this.scrollLayer.append(
       this.loopOverlayGroup,
       this.barsLayer,
       this.stepsLayer,
-      this.beamsLayer
+      this.beamsLayer,
+      this.octaveLayer
     );
     this.svg.appendChild(this.scrollLayer);
 
@@ -845,18 +1056,18 @@ export class StaffRenderer {
     });
     const trebleClef = svgEl('text', {
       x: 28,
-      y: 88,
+      y: TREBLE_C4_Y - 3.3 * HALF_SPACE,
       fill: 'hsl(193, 84%, 34%)',
-      'font-size': '54',
+      'font-size': '52',
       'font-family': 'serif',
     });
     trebleClef.textContent = '𝄞';
 
     const bassClef = svgEl('text', {
       x: 29,
-      y: 186,
+      y: BASS_C4_Y + 7.4 * HALF_SPACE,
       fill: 'hsl(25, 86%, 44%)',
-      'font-size': '41',
+      'font-size': '40',
       'font-family': 'serif',
     });
     bassClef.textContent = '𝄢';
@@ -866,16 +1077,16 @@ export class StaffRenderer {
       fill: 'hsl(215, 22%, 24%)',
       'font-family': 'Georgia, serif',
       'font-weight': '700',
-      'font-size': '21',
+      'font-size': '20',
       'text-anchor': 'middle',
     });
     const tTop1 = svgEl('text', { x: 76, y: TREBLE_C4_Y - 6 * HALF_SPACE + 3 });
     tTop1.textContent = String(tsTop);
-    const tBot1 = svgEl('text', { x: 76, y: TREBLE_C4_Y - 2 * HALF_SPACE + 4 });
+    const tBot1 = svgEl('text', { x: 76, y: TREBLE_C4_Y - 2 * HALF_SPACE + 3.5 });
     tBot1.textContent = String(tsBottom);
     const tTop2 = svgEl('text', { x: 76, y: BASS_C4_Y + 6 * HALF_SPACE + 3 });
     tTop2.textContent = String(tsTop);
-    const tBot2 = svgEl('text', { x: 76, y: BASS_C4_Y + 10 * HALF_SPACE + 4 });
+    const tBot2 = svgEl('text', { x: 76, y: BASS_C4_Y + 10 * HALF_SPACE + 3.5 });
     tBot2.textContent = String(tsBottom);
     tsGroup.append(tTop1, tBot1, tTop2, tBot2);
 
@@ -887,10 +1098,6 @@ export class StaffRenderer {
     this.syncVisibleWindow();
   }
 
-  /**
-   * Binary searches stepPositions[] and mounts ONLY steps, bars, and beams
-   * currently inside the viewport (+ smooth margin). O(log N) + O(1) DOM updates!
-   */
   syncVisibleWindow() {
     if (!this.stepsLayer || this.steps.length === 0) return;
 
@@ -916,7 +1123,6 @@ export class StaffRenderer {
     }
     const endIdx = Math.min(this.steps.length - 1, lo + 2);
 
-    // Unmount offscreen steps (with small 4-step hysteresis)
     for (const [idx, el] of this.mountedSteps) {
       if (idx < startIdx - 4 || idx > endIdx + 4) {
         el.remove();
@@ -924,7 +1130,6 @@ export class StaffRenderer {
       }
     }
 
-    // Mount newly visible steps
     for (let idx = startIdx; idx <= endIdx; idx++) {
       if (!this.mountedSteps.has(idx)) {
         const el = this.createStepElement(idx);
@@ -962,6 +1167,21 @@ export class StaffRenderer {
         this.mountedBeams.delete(gIdx);
       }
     }
+
+    // 4. Sync visible 8va / 15ma / 8vb / 15mb brackets
+    for (let oIdx = 0; oIdx < this.octaveSpans.length; oIdx++) {
+      const span = this.octaveSpans[oIdx];
+      const inView = span.x2 >= minWorldX - 60 && span.x1 <= maxWorldX + 60;
+      const existing = this.mountedOctaves.get(oIdx);
+      if (inView && !existing) {
+        const el = this.createOctaveSpanElement(span);
+        this.octaveLayer.appendChild(el);
+        this.mountedOctaves.set(oIdx, el);
+      } else if (!inView && existing) {
+        existing.remove();
+        this.mountedOctaves.delete(oIdx);
+      }
+    }
   }
 
   applyOpacityToStepElement(el, idx) {
@@ -997,9 +1217,9 @@ export class StaffRenderer {
     g.appendChild(
       svgEl('line', {
         x1: x,
-        y1: 25,
+        y1: 31,
         x2: x,
-        y2: VIEW_HEIGHT - 12,
+        y2: VIEW_HEIGHT - 24,
         stroke: color,
         'stroke-width': 2.2,
       })
@@ -1007,7 +1227,7 @@ export class StaffRenderer {
     g.appendChild(
       svgEl('rect', {
         x: x - 10,
-        y: 17,
+        y: 23,
         width: 20,
         height: 16,
         rx: 5,
@@ -1016,7 +1236,7 @@ export class StaffRenderer {
     );
     const txt = svgEl('text', {
       x,
-      y: 28.5,
+      y: 34.5,
       fill: '#ffffff',
       'text-anchor': 'middle',
       'font-size': '10',
@@ -1054,9 +1274,9 @@ export class StaffRenderer {
     this.loopOverlayGroup.appendChild(
       svgEl('rect', {
         x: xStart,
-        y: 25,
+        y: 31,
         width: boxWidth,
-        height: VIEW_HEIGHT - 37,
+        height: VIEW_HEIGHT - 55,
         rx: 8,
         fill: 'hsla(152, 68%, 40%, 0.09)',
       })
@@ -1064,9 +1284,9 @@ export class StaffRenderer {
     this.loopOverlayGroup.appendChild(
       svgEl('line', {
         x1: xStart,
-        y1: 25,
+        y1: 31,
         x2: xEnd,
-        y2: 25,
+        y2: 31,
         stroke: accentColor,
         'stroke-width': 2.2,
       })
@@ -1074,9 +1294,9 @@ export class StaffRenderer {
     this.loopOverlayGroup.appendChild(
       svgEl('line', {
         x1: xStart,
-        y1: VIEW_HEIGHT - 12,
+        y1: VIEW_HEIGHT - 24,
         x2: xEnd,
-        y2: VIEW_HEIGHT - 12,
+        y2: VIEW_HEIGHT - 24,
         stroke: accentColor,
         'stroke-width': 2.2,
       })
@@ -1085,9 +1305,6 @@ export class StaffRenderer {
     this.loopOverlayGroup.appendChild(this.renderLoopFlag(xEnd, 'B', accentColor));
   }
 
-  /**
-   * Stepped positioning (used in Wait Mode / seeking / jumping).
-   */
   setCurrentStep(stepIndex, resetPan = true) {
     this.currentStepIndex = stepIndex;
     if (resetPan && !this.loopState.picking) {
@@ -1101,11 +1318,6 @@ export class StaffRenderer {
     }
   }
 
-  /**
-   * Continuous 60 FPS audio-clock-locked scrolling during Play Mode.
-   * Interpolates smoothly between stepPositions[stepIndex] and stepPositions[stepIndex + 1]
-   * with zero CSS transition lag!
-   */
   setPlaybackScroll(stepIndex, fraction = 0) {
     this.currentStepIndex = stepIndex;
     this.panOffsetPx = 0;

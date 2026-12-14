@@ -1,4 +1,4 @@
-import { isBlackKey, midiToNoteInfo, P45_MIN_MIDI, P45_MAX_MIDI } from './music.js?v=5';
+import { isBlackKey, midiToNoteInfo, P45_MIN_MIDI, P45_MAX_MIDI } from './music.js?v=6';
 
 /**
  * Interactive Piano Keyboard Renderer with realistic Yamaha key proportions,

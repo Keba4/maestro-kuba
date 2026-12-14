@@ -1,4 +1,4 @@
-import { midiToFrequency } from './music.js?v=5';
+import { midiToFrequency } from './music.js?v=6';
 
 /**
  * High-Performance Multi-Sampled Acoustic Grand Piano Engine (Salamander Grand Piano — Yamaha C5).
