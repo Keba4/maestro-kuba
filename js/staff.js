@@ -18,15 +18,29 @@ function svgEl(tag, attrs = {}) {
 
 /**
  * Renders an interactive Flowkey-style scrolling Grand Staff (Treble + Bass)
- * where every note sits on its true staff line/space AND shows its pitch & finger number.
+ * with A-B Loop brackets, touch/mouse horizontal panning, and clickable steps.
  */
 export class StaffRenderer {
   constructor(svgElement, { onSelectStep }) {
     this.svg = svgElement;
     this.onSelectStep = onSelectStep;
     this.scrollLayer = null;
+    this.loopOverlayGroup = null;
     this.stepGroups = [];
     this.steps = [];
+    this.currentStepIndex = 0;
+    this.panOffsetPx = 0;
+    this.viewBoxWidth = 1100;
+
+    this.loopState = {
+      enabled: false,
+      startStep: 0,
+      endStep: 0,
+      picking: null, // null | 'A' | 'B'
+      tempA: null,
+    };
+
+    this.bindPanEvents();
   }
 
   noteY(midi, hand) {
@@ -53,14 +67,18 @@ export class StaffRenderer {
     return ledgers;
   }
 
-  renderSong(steps, handFilter = 'both') {
+  renderSong(steps, handFilter = 'both', loopState = null) {
     this.steps = steps;
+    if (loopState) {
+      this.loopState = { ...this.loopState, ...loopState };
+    }
     this.stepGroups = [];
     this.svg.innerHTML = '';
 
     const rect = this.svg.getBoundingClientRect();
     const aspect = rect.width > 0 && rect.height > 0 ? rect.width / rect.height : 5.5;
     const width = Math.max(760, Math.round(aspect * VIEW_HEIGHT));
+    this.viewBoxWidth = width;
     this.svg.setAttribute('viewBox', `0 0 ${width} ${VIEW_HEIGHT}`);
 
     // 1. Background Staff Lines (Treble: steps 2,4,6,8,10 | Bass: steps -2,-4,-6,-8,-10)
@@ -96,15 +114,15 @@ export class StaffRenderer {
     // 2. Playhead Vertical Cursor ("TEĎ")
     const playheadBand = svgEl('rect', {
       x: PLAYHEAD_X - 28,
-      y: 24,
+      y: 26,
       width: 56,
-      height: VIEW_HEIGHT - 34,
+      height: VIEW_HEIGHT - 36,
       rx: 10,
       fill: 'rgba(16, 149, 184, 0.09)',
     });
     const playheadLine = svgEl('line', {
       x1: PLAYHEAD_X,
-      y1: 22,
+      y1: 24,
       x2: PLAYHEAD_X,
       y2: VIEW_HEIGHT - 12,
       stroke: 'hsl(193, 84%, 39%)',
@@ -113,14 +131,17 @@ export class StaffRenderer {
     });
     this.svg.append(playheadBand, playheadLine);
 
-    // 3. Scrolling Notes & Measure Barlines Layer
+    // 3. Scrolling Layer (Loop Bracket + Measure Barlines + Notes)
     this.scrollLayer = svgEl('g', { class: 'staff-scroll-layer' });
+    this.loopOverlayGroup = svgEl('g', { class: 'staff-loop-overlay' });
+    this.scrollLayer.appendChild(this.loopOverlayGroup);
+
     let prevMeasure = null;
 
     steps.forEach((step, idx) => {
       const x = PLAYHEAD_X + idx * STEP_SPACING;
 
-      // Draw Measure Barline & Label when entering a new measure
+      // Measure Barline & Label when entering a new measure
       if (step.measure !== prevMeasure) {
         if (prevMeasure !== null) {
           const barX = x - STEP_SPACING * 0.5;
@@ -135,10 +156,10 @@ export class StaffRenderer {
             })
           );
           const mLabel = svgEl('text', {
-            x: barX + 6,
-            y: 21,
+            x: barX + 16,
+            y: 13,
             fill: 'rgba(42, 52, 68, 0.62)',
-            'font-size': '11',
+            'font-size': '10.5',
             'font-weight': '700',
             'font-family': 'Plus Jakarta Sans, sans-serif',
           });
@@ -146,10 +167,10 @@ export class StaffRenderer {
           this.scrollLayer.appendChild(mLabel);
         } else {
           const mLabel = svgEl('text', {
-            x: x - 20,
-            y: 21,
+            x: x - 16,
+            y: 13,
             fill: 'rgba(42, 52, 68, 0.62)',
-            'font-size': '11',
+            'font-size': '10.5',
             'font-weight': '700',
             'font-family': 'Plus Jakarta Sans, sans-serif',
           });
@@ -164,13 +185,13 @@ export class StaffRenderer {
         'data-step-index': idx,
       });
 
-      // Invisible tap target so tapping a step on tablet jumps directly to it
+      // Tap target for jumping to step or picking Loop A/B point
       stepG.appendChild(
         svgEl('rect', {
-          x: x - STEP_SPACING * 0.45,
-          y: 24,
-          width: STEP_SPACING * 0.9,
-          height: VIEW_HEIGHT - 34,
+          x: x - STEP_SPACING * 0.46,
+          y: 22,
+          width: STEP_SPACING * 0.92,
+          height: VIEW_HEIGHT - 32,
           fill: 'transparent',
         })
       );
@@ -230,17 +251,13 @@ export class StaffRenderer {
         stepG.appendChild(pillG);
       }
 
-      stepG.addEventListener('click', () => {
-        this.onSelectStep?.(idx);
-      });
-
       this.scrollLayer.appendChild(stepG);
       this.stepGroups.push(stepG);
     });
 
     this.svg.appendChild(this.scrollLayer);
 
-    // 4. Fixed Left Clef Margin Cover with smooth fade so scrolled notes & Takt labels dissolve cleanly
+    // 4. Fixed Left Clef Margin Cover with smooth fade
     const defs = svgEl('defs');
     const fadeGrad = svgEl('linearGradient', {
       id: 'clef-fade-grad',
@@ -290,19 +307,222 @@ export class StaffRenderer {
     bassClef.textContent = '𝄢';
 
     this.svg.append(defs, clefMask, braceLine, trebleClef, bassClef);
+
+    this.renderLoopOverlay();
+    this.applyScrollTransform();
+    this.updateStepOpacities();
   }
 
-  setCurrentStep(stepIndex) {
-    if (!this.scrollLayer) return;
-    const offsetX = -stepIndex * STEP_SPACING;
-    this.scrollLayer.style.transform = `translateX(${offsetX}px)`;
+  updateLoopState(loopState) {
+    this.loopState = { ...this.loopState, ...loopState };
+    this.renderLoopOverlay();
+    this.updateStepOpacities();
+  }
 
+  renderLoopFlag(x, letter, color) {
+    const g = svgEl('g');
+    g.appendChild(
+      svgEl('line', {
+        x1: x,
+        y1: 25,
+        x2: x,
+        y2: VIEW_HEIGHT - 12,
+        stroke: color,
+        'stroke-width': 2.2,
+      })
+    );
+    g.appendChild(
+      svgEl('rect', {
+        x: x - 10,
+        y: 17,
+        width: 20,
+        height: 16,
+        rx: 5,
+        fill: color,
+      })
+    );
+    const txt = svgEl('text', {
+      x,
+      y: 28.5,
+      fill: '#ffffff',
+      'text-anchor': 'middle',
+      'font-size': '10',
+      'font-weight': '800',
+      'font-family': 'JetBrains Mono, monospace',
+    });
+    txt.textContent = letter;
+    g.appendChild(txt);
+    return g;
+  }
+
+  renderLoopOverlay() {
+    if (!this.loopOverlayGroup) return;
+    this.loopOverlayGroup.innerHTML = '';
+
+    const { enabled, startStep, endStep, picking, tempA } = this.loopState;
+    const accentColor = 'hsl(152, 68%, 35%)';
+
+    // When user just tapped point A and is choosing point B
+    if (picking === 'B' && tempA !== null) {
+      const xA = PLAYHEAD_X + tempA * STEP_SPACING - 30;
+      this.loopOverlayGroup.appendChild(this.renderLoopFlag(xA, 'A', accentColor));
+      return;
+    }
+
+    if (!enabled || startStep === null || endStep === null) {
+      return;
+    }
+
+    const xStart = PLAYHEAD_X + startStep * STEP_SPACING - 32;
+    const xEnd = PLAYHEAD_X + endStep * STEP_SPACING + 32;
+    const boxWidth = Math.max(54, xEnd - xStart);
+
+    // Translucent A-B loop region highlight
+    this.loopOverlayGroup.appendChild(
+      svgEl('rect', {
+        x: xStart,
+        y: 24,
+        width: boxWidth,
+        height: VIEW_HEIGHT - 36,
+        rx: 8,
+        fill: 'hsla(152, 68%, 40%, 0.09)',
+      })
+    );
+
+    // Top & bottom bracket rails
+    this.loopOverlayGroup.appendChild(
+      svgEl('line', {
+        x1: xStart,
+        y1: 24,
+        x2: xEnd,
+        y2: 24,
+        stroke: accentColor,
+        'stroke-width': 2.2,
+      })
+    );
+    this.loopOverlayGroup.appendChild(
+      svgEl('line', {
+        x1: xStart,
+        y1: VIEW_HEIGHT - 12,
+        x2: xEnd,
+        y2: VIEW_HEIGHT - 12,
+        stroke: accentColor,
+        'stroke-width': 2.2,
+      })
+    );
+
+    this.loopOverlayGroup.appendChild(this.renderLoopFlag(xStart, 'A', accentColor));
+    this.loopOverlayGroup.appendChild(this.renderLoopFlag(xEnd, 'B', accentColor));
+  }
+
+  setCurrentStep(stepIndex, resetPan = true) {
+    this.currentStepIndex = stepIndex;
+    if (resetPan && !this.loopState.picking) {
+      this.panOffsetPx = 0;
+    }
+    this.applyScrollTransform();
+    this.updateStepOpacities();
+  }
+
+  applyScrollTransform() {
+    if (!this.scrollLayer) return;
+    const baseOffset = -this.currentStepIndex * STEP_SPACING;
+    const totalOffset = baseOffset + this.panOffsetPx;
+    this.scrollLayer.style.transform = `translateX(${totalOffset}px)`;
+  }
+
+  updateStepOpacities() {
+    const { enabled, startStep, endStep, picking } = this.loopState;
     this.stepGroups.forEach((group, idx) => {
-      if (idx < stepIndex) {
-        group.style.opacity = '0.35';
+      if (picking) {
+        group.style.opacity = '1';
+      } else if (enabled && (idx < startStep || idx > endStep)) {
+        group.style.opacity = '0.26';
+      } else if (idx < this.currentStepIndex) {
+        group.style.opacity = '0.38';
       } else {
         group.style.opacity = '1';
       }
     });
+  }
+
+  clampPan(candidatePan) {
+    const maxStep = Math.max(0, this.steps.length - 1);
+    const baseOffset = -this.currentStepIndex * STEP_SPACING;
+    // Allow panning from step 0 all the way to the last step
+    const minTotalOffset = -maxStep * STEP_SPACING;
+    const maxTotalOffset = 40;
+    const clampedTotal = Math.min(maxTotalOffset, Math.max(minTotalOffset, baseOffset + candidatePan));
+    return clampedTotal - baseOffset;
+  }
+
+  bindPanEvents() {
+    let dragging = false;
+    let moved = false;
+    let startClientX = 0;
+    let startPan = 0;
+    let downStepIdx = null;
+
+    const clientDeltaToSvgUnits = (deltaPx) => {
+      const rect = this.svg.getBoundingClientRect();
+      if (!rect.width) return deltaPx;
+      return (deltaPx / rect.width) * this.viewBoxWidth;
+    };
+
+    this.svg.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      moved = false;
+      startClientX = e.clientX;
+      startPan = this.panOffsetPx;
+      const stepEl = e.target.closest?.('.staff-step-hitarea');
+      downStepIdx = stepEl ? Number(stepEl.getAttribute('data-step-index')) : null;
+      this.svg.setPointerCapture?.(e.pointerId);
+    });
+
+    this.svg.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dxPx = e.clientX - startClientX;
+      if (Math.abs(dxPx) > 7) {
+        moved = true;
+        if (this.scrollLayer) {
+          this.scrollLayer.style.transition = 'none';
+        }
+      }
+      if (moved) {
+        const dxSvg = clientDeltaToSvgUnits(dxPx);
+        this.panOffsetPx = this.clampPan(startPan + dxSvg);
+        this.applyScrollTransform();
+      }
+    });
+
+    const finishPointer = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      if (this.scrollLayer) {
+        this.scrollLayer.style.transition = '';
+      }
+      if (!moved && downStepIdx !== null && !Number.isNaN(downStepIdx)) {
+        this.onSelectStep?.(downStepIdx);
+      }
+      downStepIdx = null;
+      this.svg.releasePointerCapture?.(e.pointerId);
+    };
+
+    this.svg.addEventListener('pointerup', finishPointer);
+    this.svg.addEventListener('pointercancel', finishPointer);
+
+    // Horizontal wheel / trackpad scrolling support for desktop
+    this.svg.addEventListener(
+      'wheel',
+      (e) => {
+        const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+        if (delta === 0) return;
+        e.preventDefault();
+        const dxSvg = clientDeltaToSvgUnits(-delta * 0.9);
+        this.panOffsetPx = this.clampPan(this.panOffsetPx + dxSvg);
+        this.applyScrollTransform();
+      },
+      { passive: false }
+    );
   }
 }

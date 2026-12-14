@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#151920" />
-  <meta name="description" content="Maestro Kuba — interaktivní výuka hry na digitální piano Yamaha P-45 ve stylu Wait Mode pro Android tablet." />
+  <meta name="description" content="Maestro Kuba — interaktivní výuka hry na digitální piano Yamaha P-45 ve stylu Wait Mode s přehráváním a funkcí Loop A–B." />
   <title>Maestro Kuba — Interaktivní výuka klavíru</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23151920'/%3E%3Crect x='4' y='5' width='7' height='22' rx='2' fill='%23f7f4ee'/%3E%3Crect x='12.5' y='5' width='7' height='22' rx='2' fill='%23f7f4ee'/%3E%3Crect x='21' y='5' width='7' height='22' rx='2' fill='%231296b8'/%3E%3Crect x='9' y='5' width='4.5' height='13' rx='1.5' fill='%231d222b'/%3E%3Crect x='18' y='5' width='4.5' height='13' rx='1.5' fill='%231d222b'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -27,8 +27,20 @@
       </div>
 
       <div class="topbar-group">
-        <button id="btn-restart" class="btn" type="button" title="Začít skladbu od začátku">
-          ↺ Restart
+        <button id="btn-play" class="btn btn-play" type="button" title="Přehrát skladbu nebo vybraný Loop bez mačkání kláves">
+          ▶ Přehrát
+        </button>
+
+        <select id="tempo-select" class="control-select control-select--compact" aria-label="Rychlost přehrávání" title="Rychlost přehrávání">
+          <option value="0.4">40 %</option>
+          <option value="0.6">60 %</option>
+          <option value="0.75">75 %</option>
+          <option value="1" selected>100 %</option>
+          <option value="1.25">125 %</option>
+        </select>
+
+        <button id="btn-restart" class="btn btn-icon" type="button" title="Začít od začátku" aria-label="Začít od začátku">
+          ↺
         </button>
         <button id="btn-prev-step" class="btn btn-icon" type="button" title="Předchozí krok" aria-label="Předchozí krok">
           ‹
@@ -41,7 +53,9 @@
           <button id="mode-wait" class="segmented-btn is-active" type="button">Čekat na mě</button>
           <button id="mode-free" class="segmented-btn" type="button">Volná hra</button>
         </div>
+      </div>
 
+      <div class="topbar-group">
         <div class="segmented" role="group" aria-label="Výběr rukou">
           <button id="hand-both" class="segmented-btn is-active" type="button">
             Obě
@@ -53,27 +67,25 @@
             <span class="hand-dot hand-dot--lh" aria-hidden="true"></span>Levá
           </button>
         </div>
-      </div>
 
-      <div class="topbar-group">
         <button id="btn-toggle-labels" class="btn is-active" type="button" title="Zobrazit názvy tónů na klávesách">
-          Názvy tónů
+          Tóny
         </button>
         <button id="btn-toggle-range" class="btn" type="button" title="Přepnout mezi rozsahem skladby a celými 88 klávesami Yamaha P-45">
           88 kláves
         </button>
-        <button id="btn-toggle-sound" class="btn is-active" type="button" title="Zvuk při kliknutí na obrazovce">
-          🔊 Zvuk
+        <button id="btn-toggle-sound" class="btn btn-icon is-active" type="button" title="Zvuk při kliknutí na obrazovce" aria-label="Přepnout zvuk">
+          🔊
         </button>
 
         <button id="btn-midi-status" class="midi-pill" type="button" data-status="searching">
           <span class="midi-led" aria-hidden="true"></span>
-          <span id="midi-status-text">Připojit piano</span>
+          <span id="midi-status-text">Piano</span>
         </button>
       </div>
     </header>
 
-    <!-- 2. Middle Sheet Music & Flowkey-Style Note Timeline Stage -->
+    <!-- 2. Middle Sheet Music, Loop A-B Toolbar & Note Timeline Stage -->
     <main class="lesson-stage" id="lesson-stage">
       <div class="stage-hud">
         <div class="prompt-strip" id="prompt-strip">
@@ -87,9 +99,26 @@
           </div>
         </div>
 
+        <!-- Loop A-B Controls -->
+        <div class="loop-toolbar" role="group" aria-label="Nastavení smyčky Loop A–B">
+          <button id="btn-loop-toggle" class="loop-btn" type="button" title="Zapnout nebo vypnout opakování vybraného úseku (Loop)">
+            🔁 Loop: VYP
+          </button>
+          <button id="btn-loop-pick" class="loop-btn loop-btn--ghost" type="button" title="Ťuknutím do not vybrat přesnou počáteční notu A a koncovou notu B">
+            Vybrat A–B v notách
+          </button>
+          <div class="loop-range-selects">
+            <label for="loop-from-measure" class="loop-range-label">Od</label>
+            <select id="loop-from-measure" class="loop-select" aria-label="Začátek smyčky od taktu"></select>
+            <label for="loop-to-measure" class="loop-range-label">Do</label>
+            <select id="loop-to-measure" class="loop-select" aria-label="Konec smyčky do taktu"></select>
+          </div>
+          <span id="loop-summary-badge" class="loop-badge" hidden>Krok 1–4</span>
+        </div>
+
         <div class="stage-metrics">
           <span>Takt <strong class="metric-mono" id="metric-measure">1 / 1</strong></span>
-          <span>Krok <strong class="metric-mono" id="metric-step">1 / 1</strong></span>
+          <span class="metric-step-wrap">Krok <strong class="metric-mono" id="metric-step">1 / 1</strong></span>
           <span>Přesnost <strong class="metric-mono" id="metric-accuracy">100 %</strong></span>
           <div class="progress-track" aria-hidden="true">
             <div class="progress-fill" id="progress-fill"></div>
@@ -103,7 +132,7 @@
 
       <div class="completion-banner" id="completion-banner" hidden>
         <div>
-          <strong>Skvělá práce! Skladba dohrána.</strong>
+          <strong id="completion-title">Skvělá práce! Skladba dohrána.</strong>
           <span id="completion-summary" style="margin-left: 8px; opacity: 0.85;"></span>
         </div>
         <button id="btn-play-again" class="btn is-active" type="button">Hrát znovu</button>

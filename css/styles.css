@@ -163,23 +163,30 @@ body {
 /* Form Controls & Buttons */
 .control-select {
   appearance: none;
-  max-width: 225px;
+  max-width: 195px;
   text-overflow: ellipsis;
   white-space: nowrap;
   overflow: hidden;
   background-color: var(--bg-surface-elevated);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23b5bcc9' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
-  background-position: right 9px center;
+  background-position: right 8px center;
   color: var(--text-primary);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
-  padding: 6px 26px 6px 10px;
+  padding: 6px 25px 6px 9px;
   font-family: var(--font-sans);
-  font-size: 0.81rem;
+  font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;
   transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.control-select--compact {
+  max-width: 76px;
+  padding: 6px 22px 6px 8px;
+  font-family: var(--font-mono);
+  font-size: 0.77rem;
 }
 
 .control-select:hover,
@@ -215,6 +222,28 @@ body {
 
 .btn:active {
   transform: translateY(1px);
+}
+
+.btn-play {
+  background: var(--rh-primary);
+  color: #ffffff;
+  border-color: transparent;
+  padding: 0 12px;
+  font-weight: 700;
+}
+
+.btn-play:hover {
+  background: hsl(193, 84%, 34%);
+  border-color: transparent;
+}
+
+.btn-play.is-playing {
+  background: var(--lh-primary);
+  color: #ffffff;
+}
+
+.btn-play.is-playing:hover {
+  background: hsl(25, 86%, 42%);
 }
 
 .btn-icon {
@@ -426,11 +455,107 @@ body {
   font-weight: 800;
 }
 
+/* Loop A-B Toolbar inside Stage Header */
+.loop-toolbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  background: hsla(215, 22%, 18%, 0.06);
+  border-radius: 8px;
+  flex-wrap: wrap;
+}
+
+.loop-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid hsla(215, 20%, 20%, 0.14);
+  background: #ffffff;
+  color: var(--stage-ink);
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--transition-fast), color var(--transition-fast), transform 80ms ease;
+}
+
+.loop-btn:hover {
+  background: hsl(39, 25%, 97%);
+}
+
+.loop-btn.is-loop-active {
+  background: var(--ok-primary);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.loop-btn--ghost {
+  background: transparent;
+  font-weight: 600;
+}
+
+.loop-btn--ghost:hover {
+  background: rgba(255, 255, 255, 0.65);
+}
+
+.loop-btn.is-picking {
+  background: var(--rh-primary);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.loop-range-selects {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.loop-range-label {
+  font-size: 0.73rem;
+  font-weight: 700;
+  color: var(--stage-ink-muted);
+}
+
+.loop-select {
+  height: 27px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid hsla(215, 20%, 20%, 0.16);
+  background: rgba(255, 255, 255, 0.85);
+  color: var(--stage-ink);
+  font-family: var(--font-sans);
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.loop-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--ok-light);
+  color: hsl(152, 78%, 22%);
+  font-family: var(--font-mono);
+  font-size: 0.73rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.loop-badge[hidden] {
+  display: none;
+}
+
 .stage-metrics {
   display: flex;
   align-items: center;
-  gap: 14px;
-  font-size: 0.82rem;
+  gap: 10px;
+  font-size: 0.8rem;
   font-weight: 600;
   color: var(--stage-ink-muted);
 }
@@ -442,7 +567,7 @@ body {
 }
 
 .progress-track {
-  width: 96px;
+  width: 74px;
   height: 6px;
   border-radius: 99px;
   background: hsla(215, 20%, 20%, 0.12);
@@ -471,6 +596,12 @@ body {
   width: 100%;
   height: 100%;
   display: block;
+  cursor: grab;
+  touch-action: none;
+}
+
+.staff-svg:active {
+  cursor: grabbing;
 }
 
 .staff-scroll-layer {

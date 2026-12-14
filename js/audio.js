@@ -2,7 +2,7 @@ import { midiToFrequency } from './music.js';
 
 /**
  * Lightweight Web Audio API warm piano synthesizer.
- * Zero external audio files required — works offline and responds in <5ms.
+ * Supports interactive touch/MIDI noteOn/noteOff as well as timed Play Mode playback.
  */
 export class PianoAudio {
   constructor() {
@@ -26,7 +26,9 @@ export class PianoAudio {
   }
 
   noteOn(midi, velocity = 90, source = 'screen') {
-    if (!this.enabled) return;
+    // 'playback' (demo Play button) always plays sound unless user explicitly muted during playback,
+    // while 'midi' respects playOnMidiInput so it doesn't double Yamaha P-45 speakers.
+    if (source !== 'playback' && !this.enabled) return;
     if (source === 'midi' && !this.playOnMidiInput) return;
 
     const ctx = this.ensureContext();
@@ -107,5 +109,11 @@ export class PianoAudio {
       // Ignore already-stopped oscillators
     }
     this.activeVoices.delete(midi);
+  }
+
+  stopAll() {
+    for (const midi of Array.from(this.activeVoices.keys())) {
+      this.noteOff(midi, true);
+    }
   }
 }
