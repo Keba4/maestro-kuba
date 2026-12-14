@@ -1,14 +1,16 @@
-import { midiToFrequency } from './music.js';
+import { midiToFrequency } from './music.js?v=5';
 
 /**
- * Multi-sampled Acoustic Grand Piano Audio Engine (Salamander Grand Piano — Yamaha C5).
- * Preloads and decodes 30 studio MP3 samples across all 88 keys (every minor third,
- * max ±1 semitone pitch shift) with subtle concert-room ambience, natural felt-damper
- * release, polyphonic chord headroom, and instant fallback if clicked during the first ms.
+ * High-Performance Multi-Sampled Acoustic Grand Piano Engine (Salamander Grand Piano — Yamaha C5).
+ * Optimizations for dense two-hand pieces (e.g. Interstellar) on Android tablets & laptops:
+ * - Decodes all 30 studio MP3 samples at the hardware AudioContext native sample rate (zero live resampling)
+ * - Removes heavy stereo ConvolverNode & per-note BiquadFilterNode (Salamander C5 already carries real room tone)
+ * - Hardware-clocked lookahead scheduling via scheduleNote(midi, vel, startTime, durationSec)
+ * - Polyphony voice stealing (max 28 concurrent voices) so dense pedal/arpeggio passages never glitch or lag
  */
 
 const SALAMANDER_SAMPLES = [
-  // Prioritize middle register (C2..C6) first so playable octaves decode in <300ms
+  // Prioritize middle register (C2..C6) first so playable octaves decode immediately
   { midi: 60, file: 'C4.mp3' },
   { midi: 63, file: 'Ds4.mp3' },
   { midi: 66, file: 'Fs4.mp3' },
@@ -42,91 +44,74 @@ const SALAMANDER_SAMPLES = [
   { midi: 108, file: 'C8.mp3' },
 ];
 
+const MAX_POLYPHONY = 28;
+
 export class PianoAudio {
   constructor({ onLoadChange } = {}) {
     this.ctx = null;
     this.masterOutput = null;
     this.enabled = true;
-    this.playOnMidiInput = false; // Physical Yamaha P-45 uses its own speakers when pressed
+    this.playOnMidiInput = false;
     this.buffers = new Map(); // sampleMidi -> AudioBuffer
-    this.heldVoices = new Map(); // midi -> voice
+    this.heldVoices = new Map(); // midi -> live interactive voice
+    this.activeVoices = new Set(); // all live + scheduled voices for polyphony cap & instant stopAll()
     this.loadedCount = 0;
     this.totalSamples = SALAMANDER_SAMPLES.length;
     this.isReady = false;
     this.onLoadChange = onLoadChange;
 
+    this.initContextSilent();
     this.preloadSamples();
   }
 
-  ensureContext() {
-    if (!this.ctx) {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (AudioCtx) {
-        this.ctx = new AudioCtx();
-        this.setupMasterChain();
-      }
+  initContextSilent() {
+    if (this.ctx) return this.ctx;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    try {
+      this.ctx = new AudioCtx({ latencyHint: 'interactive' });
+    } catch {
+      this.ctx = new AudioCtx();
     }
+    this.setupMasterChain();
+    return this.ctx;
+  }
+
+  ensureContext() {
+    this.initContextSilent();
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume();
     }
     return this.ctx;
   }
 
+  getCurrentTime() {
+    const ctx = this.ensureContext();
+    return ctx ? ctx.currentTime : performance.now() / 1000;
+  }
+
   setupMasterChain() {
     const ctx = this.ctx;
     if (!ctx) return;
 
-    // Gentle limiter/compressor so big two-hand chords stay crystal clear without clipping
+    // Clean, ultra-low-CPU studio limiter/compressor for rich two-hand chords without clipping
     const compressor = ctx.createDynamicsCompressor();
-    compressor.threshold.setValueAtTime(-10, ctx.currentTime);
-    compressor.knee.setValueAtTime(16, ctx.currentTime);
-    compressor.ratio.setValueAtTime(3.5, ctx.currentTime);
-    compressor.attack.setValueAtTime(0.004, ctx.currentTime);
-    compressor.release.setValueAtTime(0.22, ctx.currentTime);
+    compressor.threshold.setValueAtTime(-9, ctx.currentTime);
+    compressor.knee.setValueAtTime(14, ctx.currentTime);
+    compressor.ratio.setValueAtTime(3.2, ctx.currentTime);
+    compressor.attack.setValueAtTime(0.003, ctx.currentTime);
+    compressor.release.setValueAtTime(0.18, ctx.currentTime);
     compressor.connect(ctx.destination);
 
-    // Dry bus + subtle 13% concert room stereo ambience
-    const dryBus = ctx.createGain();
-    dryBus.gain.setValueAtTime(0.9, ctx.currentTime);
-    dryBus.connect(compressor);
+    const masterGain = ctx.createGain();
+    masterGain.gain.setValueAtTime(0.92, ctx.currentTime);
+    masterGain.connect(compressor);
 
-    const mixInput = ctx.createGain();
-    mixInput.connect(dryBus);
-
-    try {
-      const convolver = ctx.createConvolver();
-      convolver.buffer = this.createRoomImpulse(ctx, 1.35, 2.8);
-      const wetGain = ctx.createGain();
-      wetGain.gain.setValueAtTime(0.14, ctx.currentTime);
-      mixInput.connect(convolver);
-      convolver.connect(wetGain);
-      wetGain.connect(compressor);
-    } catch {
-      // Fallback to pure dry bus if convolver creation fails
-    }
-
-    this.masterOutput = mixInput;
-  }
-
-  createRoomImpulse(ctx, durationSec = 1.3, decay = 2.8) {
-    const rate = ctx.sampleRate;
-    const length = Math.floor(rate * durationSec);
-    const impulse = ctx.createBuffer(2, length, rate);
-    for (let ch = 0; ch < 2; ch++) {
-      const data = impulse.getChannelData(ch);
-      for (let i = 0; i < length; i++) {
-        // Early pre-delay of ~12ms + smooth exponential room tail
-        const t = i / length;
-        const env = i < rate * 0.012 ? (i / (rate * 0.012)) * 0.4 : Math.pow(1 - t, decay);
-        data[i] = (Math.random() * 2 - 1) * env * 0.55;
-      }
-    }
-    return impulse;
+    this.masterOutput = masterGain;
   }
 
   async preloadSamples() {
-    const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-    const decodeCtx = OfflineCtx ? new OfflineCtx(2, 44100, 44100) : null;
+    const decodeCtx = this.ctx || this.initContextSilent();
     if (!decodeCtx) return;
 
     const loadOne = async ({ midi, file }) => {
@@ -150,7 +135,6 @@ export class PianoAudio {
       }
     };
 
-    // Load prioritized middle register first in parallel, then outer octaves
     const primaryBatch = SALAMANDER_SAMPLES.slice(0, 17);
     const outerBatch = SALAMANDER_SAMPLES.slice(17);
 
@@ -183,6 +167,135 @@ export class PianoAudio {
     };
   }
 
+  enforcePolyphonyCap(now) {
+    if (this.activeVoices.size < MAX_POLYPHONY) return;
+    // Gently steal the oldest active voice so dense arpeggios never saturate CPU
+    const oldest = this.activeVoices.values().next().value;
+    if (oldest) {
+      this.fadeOutVoice(oldest, now, 0.045);
+    }
+  }
+
+  fadeOutVoice(voice, atTime, releaseSec = 0.22) {
+    if (!voice || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const t = Math.max(now, atTime);
+    try {
+      if (voice.startTime > t + 0.002) {
+        // Voice hasn't even started yet — cancel it completely before it ever plays!
+        voice.envGain.gain.cancelScheduledValues(now);
+        voice.envGain.gain.setValueAtTime(0.0001, now);
+        voice.srcNode.stop(now);
+        this.activeVoices.delete(voice);
+      } else {
+        const startVal =
+          t > now + 0.01
+            ? Math.max(0.0005, voice.velGain || 0.35)
+            : Math.max(0.0005, voice.envGain.gain.value || voice.velGain || 0.25);
+        voice.envGain.gain.cancelScheduledValues(t);
+        voice.envGain.gain.setValueAtTime(startVal, t);
+        voice.envGain.gain.exponentialRampToValueAtTime(0.0004, t + releaseSec);
+        voice.srcNode.stop(t + releaseSec + 0.025);
+        if (t <= now + 0.01) {
+          this.activeVoices.delete(voice);
+        }
+      }
+    } catch {
+      this.activeVoices.delete(voice);
+    }
+    if (this.heldVoices.get(voice.midi) === voice) {
+      this.heldVoices.delete(voice.midi);
+    }
+  }
+
+  /**
+   * Hardware-clocked playback note scheduling (used by the Lookahead Scheduler in Play Mode).
+   * Schedules both attack and acoustic damper release directly on the audio thread — zero setTimeout jitter!
+   */
+  scheduleNote(midi, velocity = 86, startTime, durationSec = 0.5) {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const when = Math.max(ctx.currentTime, startTime);
+    this.enforcePolyphonyCap(when);
+
+    // If the same pitch is already held, gently damp it right as the new hammer strikes
+    const prevVoice = this.heldVoices.get(midi);
+    if (prevVoice && prevVoice.startTime < when - 0.005) {
+      this.fadeOutVoice(prevVoice, when, 0.055);
+    }
+
+    const closest = this.findClosestSample(midi);
+    const velClamped = Math.min(127, Math.max(20, velocity)) / 127;
+    const velGain = 0.18 + Math.pow(velClamped, 1.35) * 0.64;
+    const holdEnd = when + Math.max(0.06, durationSec);
+    const releaseSec = 0.24;
+
+    if (!closest) {
+      this.scheduleFallbackSynth(ctx, midi, velGain, when, holdEnd);
+      return;
+    }
+
+    const srcNode = ctx.createBufferSource();
+    srcNode.buffer = closest.buffer;
+    srcNode.playbackRate.setValueAtTime(Math.pow(2, closest.semitoneShift / 12), when);
+
+    const envGain = ctx.createGain();
+    envGain.gain.setValueAtTime(0.0008, when);
+    envGain.gain.linearRampToValueAtTime(velGain, when + 0.004);
+    envGain.gain.setValueAtTime(velGain, holdEnd);
+    envGain.gain.exponentialRampToValueAtTime(0.0004, holdEnd + releaseSec);
+
+    srcNode.connect(envGain);
+    envGain.connect(this.masterOutput || ctx.destination);
+
+    srcNode.start(when);
+    srcNode.stop(holdEnd + releaseSec + 0.03);
+
+    const voice = { midi, envGain, srcNode, velGain, startTime: when };
+    this.activeVoices.add(voice);
+    this.heldVoices.set(midi, voice);
+
+    srcNode.onended = () => {
+      this.activeVoices.delete(voice);
+      if (this.heldVoices.get(midi) === voice) {
+        this.heldVoices.delete(midi);
+      }
+      try {
+        srcNode.disconnect();
+        envGain.disconnect();
+      } catch {
+        // Ignore
+      }
+    };
+  }
+
+  scheduleFallbackSynth(ctx, midi, velGain, when, holdEnd) {
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(midiToFrequency(midi), when);
+
+    const envGain = ctx.createGain();
+    envGain.gain.setValueAtTime(0.0008, when);
+    envGain.gain.linearRampToValueAtTime(velGain * 0.35, when + 0.008);
+    envGain.gain.setValueAtTime(velGain * 0.25, holdEnd);
+    envGain.gain.exponentialRampToValueAtTime(0.0005, holdEnd + 0.22);
+
+    osc.connect(envGain).connect(this.masterOutput || ctx.destination);
+    osc.start(when);
+    osc.stop(holdEnd + 0.25);
+
+    const voice = { midi, envGain, srcNode: osc, startTime: when, stopped: false };
+    this.activeVoices.add(voice);
+    osc.onended = () => {
+      voice.stopped = true;
+      this.activeVoices.delete(voice);
+    };
+  }
+
+  /**
+   * Immediate interactive noteOn for touch, mouse, or optional USB MIDI monitor.
+   */
   noteOn(midi, velocity = 90, source = 'screen') {
     if (source !== 'playback' && !this.enabled) return;
     if (source === 'midi' && !this.playOnMidiInput) return;
@@ -190,89 +303,64 @@ export class PianoAudio {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
-    // Smoothly damp any currently held note on the exact same key (75ms re-strike)
+    const now = ctx.currentTime;
+    this.enforcePolyphonyCap(now);
     this.noteOff(midi, true);
 
     const closest = this.findClosestSample(midi);
+    const velClamped = Math.min(127, Math.max(20, velocity)) / 127;
+    const velGain = 0.2 + Math.pow(velClamped, 1.35) * 0.66;
+
     if (!closest) {
-      this.playFallbackSynth(ctx, midi, velocity);
+      this.scheduleFallbackSynth(ctx, midi, velGain, now, now + 1.2);
       return;
     }
-
-    const now = ctx.currentTime;
-    const velClamped = Math.min(127, Math.max(20, velocity)) / 127;
-    const velGain = 0.2 + Math.pow(velClamped, 1.3) * 0.68;
 
     const srcNode = ctx.createBufferSource();
     srcNode.buffer = closest.buffer;
     srcNode.playbackRate.setValueAtTime(Math.pow(2, closest.semitoneShift / 12), now);
 
-    // Subtle hammer brightness filter responding to velocity
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    const cutoff = 3200 + Math.pow(velClamped, 0.9) * 13500;
-    filter.frequency.setValueAtTime(Math.min(18000, cutoff), now);
-
     const envGain = ctx.createGain();
-    envGain.gain.setValueAtTime(0.001, now);
+    envGain.gain.setValueAtTime(0.0008, now);
     envGain.gain.linearRampToValueAtTime(velGain, now + 0.004);
 
-    srcNode.connect(filter);
-    filter.connect(envGain);
+    srcNode.connect(envGain);
     envGain.connect(this.masterOutput || ctx.destination);
 
     srcNode.start(now);
 
-    const voice = { envGain, srcNode };
+    const voice = { midi, envGain, srcNode, startTime: now, stopped: false };
+    this.activeVoices.add(voice);
     this.heldVoices.set(midi, voice);
 
     srcNode.onended = () => {
+      voice.stopped = true;
+      this.activeVoices.delete(voice);
       if (this.heldVoices.get(midi) === voice) {
         this.heldVoices.delete(midi);
       }
+      try {
+        srcNode.disconnect();
+        envGain.disconnect();
+      } catch {
+        // Ignore
+      }
     };
-  }
-
-  playFallbackSynth(ctx, midi, velocity) {
-    const now = ctx.currentTime;
-    const freq = midiToFrequency(midi);
-    const velNorm = Math.min(1, Math.max(0.2, velocity / 127));
-    const osc = ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(freq, now);
-
-    const envGain = ctx.createGain();
-    envGain.gain.setValueAtTime(0.001, now);
-    envGain.gain.linearRampToValueAtTime(0.2 * velNorm, now + 0.008);
-    envGain.gain.exponentialRampToValueAtTime(0.001, now + 1.4);
-
-    osc.connect(envGain).connect(this.masterOutput || ctx.destination);
-    osc.start(now);
-    osc.stop(now + 1.45);
-    this.heldVoices.set(midi, { envGain, srcNode: osc });
   }
 
   noteOff(midi, restrike = false) {
     const voice = this.heldVoices.get(midi);
     if (!voice || !this.ctx) return;
-
-    // Realistic acoustic felt-damper release (~260ms normal, ~70ms on rapid repeated key strike)
-    const now = this.ctx.currentTime;
-    const releaseSec = restrike ? 0.07 : 0.26;
-    try {
-      voice.envGain.gain.cancelScheduledValues(now);
-      voice.envGain.gain.setValueAtTime(Math.max(0.0005, voice.envGain.gain.value), now);
-      voice.envGain.gain.exponentialRampToValueAtTime(0.0004, now + releaseSec);
-      voice.srcNode.stop(now + releaseSec + 0.03);
-    } catch {
-      // Ignore if already ended
-    }
-    this.heldVoices.delete(midi);
+    this.fadeOutVoice(voice, this.ctx.currentTime, restrike ? 0.06 : 0.24);
   }
 
   stopAll() {
-    for (const midi of Array.from(this.heldVoices.keys())) {
-      this.noteOff(midi, true);
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    for (const voice of Array.from(this.activeVoices)) {
+      this.fadeOutVoice(voice, now, 0.045);
     }
+    this.activeVoices.clear();
+    this.heldVoices.clear();
   }
 }

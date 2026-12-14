@@ -952,6 +952,10 @@ body {
   display: inline-flex;
 }
 
+.key-finger:empty {
+  display: none !important;
+}
+
 /* Physically Pressed Key & Satisfied Chord Note (Emerald) */
 .piano-key.is-pressed {
   transform: translateY(3px);

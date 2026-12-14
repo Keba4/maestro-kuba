@@ -76,12 +76,16 @@ export class MidiController {
     return this.sendPlaybackToPiano && this.outputs.length > 0;
   }
 
-  sendNoteOn(midi, velocity = 86) {
+  sendNoteOn(midi, velocity = 86, timestampMs = undefined) {
     if (!this.hasActivePianoOutput()) return false;
     const vel = Math.min(127, Math.max(1, Math.round(velocity)));
     for (const out of this.outputs) {
       try {
-        out.send([0x90, midi, vel]);
+        if (typeof timestampMs === 'number') {
+          out.send([0x90, midi, vel], timestampMs);
+        } else {
+          out.send([0x90, midi, vel]);
+        }
       } catch {
         // Ignore transient disconnected port errors
       }
@@ -90,11 +94,15 @@ export class MidiController {
     return true;
   }
 
-  sendNoteOff(midi) {
+  sendNoteOff(midi, timestampMs = undefined) {
     if (this.outputs.length === 0) return;
     for (const out of this.outputs) {
       try {
-        out.send([0x80, midi, 0]);
+        if (typeof timestampMs === 'number') {
+          out.send([0x80, midi, 0], timestampMs);
+        } else {
+          out.send([0x80, midi, 0]);
+        }
       } catch {
         // Ignore transient disconnected port errors
       }

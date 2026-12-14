@@ -189,8 +189,9 @@ export function parseMusicXmlString(xmlText, fallbackTitle = 'Vlastní skladba')
   }
 
   // 3. Extract timed note events across all measures
-  const rawEvents = []; // { onsetQ, measureIndex, midi, name, pitchLabel, stepFromC4, accidental, hand, finger, beats, tieStart, tieStop }
-  const quantize = (q) => Math.round(q * 64) / 64;
+  // 96 ticks per quarter note divides cleanly by 2, 3, 4, 6, 8, 12, 16, 24, 32 (exact for both 16ths and triplets!)
+  const rawEvents = [];
+  const quantize = (q) => Math.round(q * 96) / 96;
 
   selectedParts.forEach(({ partEl, defaultHandMode }) => {
     let divisions = 1;

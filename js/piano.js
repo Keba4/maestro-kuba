@@ -1,4 +1,4 @@
-import { isBlackKey, midiToNoteInfo, P45_MIN_MIDI, P45_MAX_MIDI } from './music.js';
+import { isBlackKey, midiToNoteInfo, P45_MIN_MIDI, P45_MAX_MIDI } from './music.js?v=5';
 
 /**
  * Interactive Piano Keyboard Renderer with realistic Yamaha key proportions,
@@ -17,6 +17,7 @@ export class PianoKeyboard {
 
     this.keyElements = new Map();
     this.activePointers = new Map(); // pointerId -> midi
+    this.highlightedMidis = new Set();
 
     this.bindPointerEvents();
   }
@@ -38,6 +39,7 @@ export class PianoKeyboard {
     this.container.classList.toggle('is-88-keys', this.full88Mode);
     this.container.classList.toggle('hide-key-labels', !this.showLabels);
     this.keyElements.clear();
+    this.highlightedMidis.clear();
 
     const whiteMidis = [];
     for (let m = this.minMidi; m <= this.maxMidi; m++) {
@@ -125,30 +127,32 @@ export class PianoKeyboard {
   }
 
   /**
-   * Updates target keys, next-step hints, satisfied chord keys, and wrong flashes.
+   * Updates target keys, next-step hints, and satisfied chord keys touching only affected keys (O(k)).
    */
   updateLessonHighlights({ currentTargets = [], nextTargets = [], satisfiedMidis = new Set() }) {
-    for (const { root, fingerEl } of this.keyElements.values()) {
-      root.classList.remove(
+    for (const midi of this.highlightedMidis) {
+      const entry = this.keyElements.get(midi);
+      if (!entry) continue;
+      entry.root.classList.remove(
         'is-target-rh',
         'is-target-lh',
         'is-satisfied',
         'is-next-rh',
         'is-next-lh'
       );
-      fingerEl.textContent = '';
+      entry.fingerEl.textContent = '';
     }
+    this.highlightedMidis.clear();
 
-    // Subtle "příští klávesa" dot on upcoming notes (only if not already active on current step)
     const currentMidiSet = new Set(currentTargets.map((n) => n.midi));
     for (const nextNote of nextTargets) {
       if (currentMidiSet.has(nextNote.midi)) continue;
       const entry = this.keyElements.get(nextNote.midi);
       if (!entry) continue;
       entry.root.classList.add(nextNote.hand === 'left' ? 'is-next-lh' : 'is-next-rh');
+      this.highlightedMidis.add(nextNote.midi);
     }
 
-    // Bold current step targets
     for (const target of currentTargets) {
       const entry = this.keyElements.get(target.midi);
       if (!entry) continue;
@@ -159,6 +163,7 @@ export class PianoKeyboard {
         entry.root.classList.add(target.hand === 'left' ? 'is-target-lh' : 'is-target-rh');
         entry.fingerEl.textContent = target.finger ? String(target.finger) : '';
       }
+      this.highlightedMidis.add(target.midi);
     }
   }
 

@@ -1,4 +1,4 @@
-import { noteNameToMidi, midiToNoteInfo } from './music.js';
+import { noteNameToMidi, midiToNoteInfo } from './music.js?v=5';
 
 /**
  * Helper to create a structured note entry matching our MusicXML model.

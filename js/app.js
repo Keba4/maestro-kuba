@@ -1,17 +1,17 @@
-import { DEMO_SONGS } from './songs.js?v=4';
-import { computeKeyboardRange, midiToNoteInfo } from './music.js?v=4';
-import { PianoAudio } from './audio.js?v=4';
-import { MidiController } from './midi.js?v=4';
-import { PianoKeyboard } from './piano.js?v=4';
-import { StaffRenderer } from './staff.js?v=4';
-import { parseMusicXmlFile } from './musicxml.js?v=4';
+import { DEMO_SONGS } from './songs.js?v=5';
+import { computeKeyboardRange, midiToNoteInfo } from './music.js?v=5';
+import { PianoAudio } from './audio.js?v=5';
+import { MidiController } from './midi.js?v=5';
+import { PianoKeyboard } from './piano.js?v=5';
+import { StaffRenderer } from './staff.js?v=5';
+import { parseMusicXmlFile } from './musicxml.js?v=5';
 import {
   loadCustomSongs,
   saveCustomSong,
   deleteCustomSong,
   getLastSelectedSongId,
   setLastSelectedSongId,
-} from './storage.js?v=4';
+} from './storage.js?v=5';
 
 class MaestroKubaApp {
   constructor() {
@@ -26,12 +26,20 @@ class MaestroKubaApp {
     this.showLabels = true;
     this.showNoteHints = true;
 
-    // Automatic Demo Playback State
+    // Hardware-Clocked Lookahead Playback + 60 FPS Visual Sync State
     this.isPlaying = false;
     this.tempoFactor = 1.0;
-    this.playTimer = null;
-    this.releaseTimers = new Map();
+    this.schedulerTimer = null;
+    this.visualRafId = null;
+    this.schedulerNextStepIndex = 0;
+    this.schedulerNextTime = 0;
+    this.schedulerIteration = 0;
+    this.schedulerFinished = false;
+    this.playbackEndTime = null;
+    this.scheduledSteps = []; // { stepIndex, startTime, endTime, iteration }
+    this.visualActiveNotes = []; // { midi, startTime, endTime }
     this.playbackPressedMidis = new Set();
+    this.lastVisualStepIndex = -1;
     this.toastTimer = null;
 
     // A-B Loop State
@@ -145,12 +153,10 @@ class MaestroKubaApp {
     this.bindUIEvents();
     this.bindDragAndDrop();
 
-    // Render initial built-in library immediately so UI never waits for IndexedDB
     this.rebuildSongDropdown();
     this.loadSong(this.songs[0].id, false);
     this.midi.init();
 
-    // Load saved custom MusicXML songs from IndexedDB
     const savedCustom = await loadCustomSongs();
     if (savedCustom.length > 0) {
       this.customSongs = savedCustom;
@@ -232,7 +238,6 @@ class MaestroKubaApp {
       try {
         const parsedSong = await parseMusicXmlFile(file);
         const savedSong = await saveCustomSong(parsedSong);
-        // Update in-memory list
         this.customSongs = [
           savedSong,
           ...this.customSongs.filter((s) => s.id !== savedSong.id),
@@ -329,6 +334,12 @@ class MaestroKubaApp {
     this.dom.btnPlay.addEventListener('click', () => this.togglePlayback());
     this.dom.tempoSelect.addEventListener('change', (e) => {
       this.tempoFactor = Number(e.target.value) || 1.0;
+      if (this.isPlaying) {
+        const resumeStep = this.currentStepIndex;
+        this.stopPlayback();
+        this.currentStepIndex = resumeStep;
+        this.startPlayback();
+      }
     });
 
     this.dom.btnRestart.addEventListener('click', () => this.restartLesson());
@@ -509,7 +520,7 @@ class MaestroKubaApp {
   }
 
   // ==========================================================================
-  // Automatic Song Playback (Salamander Grand Piano + Yamaha P-45 USB MIDI Out)
+  // Hardware-Clocked Lookahead Playback + 60 FPS Audio-Locked Visual Sync
   // ==========================================================================
 
   togglePlayback() {
@@ -554,20 +565,218 @@ class MaestroKubaApp {
 
     this.dom.completionBanner.hidden = true;
     this.satisfiedMidis.clear();
+
+    const now = this.audio.getCurrentTime();
     this.isPlaying = true;
+    this.schedulerNextStepIndex = this.currentStepIndex;
+    this.schedulerNextTime = now + 0.045;
+    this.schedulerIteration = this.loop.iterations;
+    this.schedulerFinished = false;
+    this.playbackEndTime = null;
+    this.scheduledSteps = [];
+    this.visualActiveNotes = [];
+    this.lastVisualStepIndex = -1;
+
+    this.staff.setContinuousPlaybackMode(true);
     this.updatePlayButtonUI();
-    this.playStepTick();
+
+    // Schedule first batch immediately, then look ahead every 25ms
+    this.runAudioLookahead();
+    this.schedulerTimer = setInterval(() => this.runAudioLookahead(), 25);
+
+    // Start 60 FPS visual loop locked directly to AudioContext.currentTime
+    const loopFrame = () => {
+      if (!this.isPlaying) return;
+      this.runVisualSyncFrame();
+      if (this.isPlaying) {
+        this.visualRafId = requestAnimationFrame(loopFrame);
+      }
+    };
+    this.visualRafId = requestAnimationFrame(loopFrame);
+  }
+
+  runAudioLookahead() {
+    if (!this.isPlaying || this.schedulerFinished) return;
+
+    const now = this.audio.getCurrentTime();
+    const lookaheadSec = 0.14;
+    const { minStep, maxStep } = this.getActiveBounds();
+    const bpm = this.currentSong.bpm || 96;
+    const secPerBeat = 60 / (bpm * this.tempoFactor);
+    const routeToHardwarePiano = Boolean(this.midi.hasActivePianoOutput?.());
+
+    // Guard against long background tab suspension: catch clock up instead of scheduling a burst
+    if (this.schedulerNextTime < now - 0.25) {
+      this.schedulerNextTime = now + 0.03;
+    }
+
+    while (this.schedulerNextTime < now + lookaheadSec) {
+      if (this.schedulerNextStepIndex > maxStep) {
+        if (this.loop.enabled) {
+          this.schedulerIteration += 1;
+          this.schedulerNextStepIndex = minStep;
+        } else {
+          this.playbackEndTime = this.schedulerNextTime;
+          this.schedulerFinished = true;
+          break;
+        }
+      }
+
+      const stepIdx = this.schedulerNextStepIndex;
+      const step = this.currentSong.steps[stepIdx];
+      if (!step) {
+        this.playbackEndTime = this.schedulerNextTime;
+        this.schedulerFinished = true;
+        break;
+      }
+
+      const stepBeats = step.beats || 1;
+      const stepDurSec = Math.max(0.045, stepBeats * secPerBeat);
+      const startTime = this.schedulerNextTime;
+      const endTime = startTime + stepDurSec;
+
+      this.scheduledSteps.push({
+        stepIndex: stepIdx,
+        startTime,
+        endTime,
+        iteration: this.schedulerIteration,
+      });
+
+      const activeNotes = this.getActiveNotesForStep(stepIdx);
+      const perfNow = routeToHardwarePiano ? performance.now() : 0;
+
+      for (const note of activeNotes) {
+        const noteBeats = note.beats ?? stepBeats;
+        const noteDurSec = Math.max(0.055, noteBeats * secPerBeat * 0.9);
+        const velocity = note.hand === 'left' ? 74 : 92;
+
+        if (routeToHardwarePiano) {
+          const perfStart = perfNow + Math.max(0, (startTime - now) * 1000);
+          this.midi.sendNoteOn?.(note.midi, velocity, perfStart);
+          this.midi.sendNoteOff?.(note.midi, perfStart + noteDurSec * 1000);
+        } else {
+          this.audio.scheduleNote(note.midi, velocity, startTime, noteDurSec);
+        }
+
+        this.visualActiveNotes.push({
+          midi: note.midi,
+          startTime,
+          endTime: startTime + noteDurSec,
+        });
+      }
+
+      this.schedulerNextTime = endTime;
+      this.schedulerNextStepIndex += 1;
+    }
+  }
+
+  runVisualSyncFrame() {
+    if (!this.isPlaying) return;
+
+    const now = this.audio.getCurrentTime();
+
+    // Check natural completion of non-looped song
+    if (this.schedulerFinished && this.playbackEndTime !== null && now >= this.playbackEndTime) {
+      const { minStep } = this.getActiveBounds();
+      this.stopPlayback();
+      this.dom.completionTitle.textContent = 'Ukázka přehrána!';
+      this.dom.completionSummary.textContent = 'Teď to zkus zahrát sám v režimu Čekat.';
+      this.dom.completionBanner.hidden = false;
+      this.currentStepIndex = minStep;
+      this.syncLessonUI();
+      return;
+    }
+
+    // Prune past step windows while keeping current/latest
+    while (this.scheduledSteps.length > 1 && this.scheduledSteps[0].endTime <= now) {
+      this.scheduledSteps.shift();
+    }
+
+    const activeWin = this.scheduledSteps[0];
+    if (activeWin) {
+      const dur = Math.max(0.01, activeWin.endTime - activeWin.startTime);
+      const fraction = now <= activeWin.startTime ? 0 : Math.min(1, (now - activeWin.startTime) / dur);
+
+      // Smooth 60 FPS continuous scroll locked directly to AudioContext.currentTime
+      this.staff.setPlaybackScroll(activeWin.stepIndex, fraction);
+
+      // Only update HUD chips, metrics & target highlights when step actually transitions!
+      if (activeWin.stepIndex !== this.lastVisualStepIndex) {
+        this.currentStepIndex = activeWin.stepIndex;
+        this.loop.iterations = activeWin.iteration;
+        this.lastVisualStepIndex = activeWin.stepIndex;
+        this.syncPlaybackStepHUD();
+      }
+    }
+
+    // Sync visually depressed piano keys to currently sounding notes at exact audio clock time
+    const desiredPressed = new Set();
+    let writeIdx = 0;
+    for (let i = 0; i < this.visualActiveNotes.length; i++) {
+      const n = this.visualActiveNotes[i];
+      if (n.endTime > now) {
+        this.visualActiveNotes[writeIdx++] = n;
+        if (n.startTime <= now) {
+          desiredPressed.add(n.midi);
+        }
+      }
+    }
+    this.visualActiveNotes.length = writeIdx;
+
+    for (const midi of this.playbackPressedMidis) {
+      if (!desiredPressed.has(midi)) {
+        this.keyboard.setKeyPressed(midi, false);
+        this.playbackPressedMidis.delete(midi);
+      }
+    }
+    for (const midi of desiredPressed) {
+      if (!this.playbackPressedMidis.has(midi)) {
+        this.keyboard.setKeyPressed(midi, true);
+        this.playbackPressedMidis.add(midi);
+      }
+    }
+  }
+
+  syncPlaybackStepHUD() {
+    this.updateMetricsUI(false);
+    this.updateLoopToolbarUI();
+
+    const { minStep, maxStep } = this.getActiveBounds();
+    const currentTargets = this.getActiveNotesForStep(this.currentStepIndex);
+
+    let nextPlayableIdx = this.findNextPlayableStepIndex(this.currentStepIndex + 1, 1, maxStep);
+    if (nextPlayableIdx === -1 && this.loop.enabled) {
+      nextPlayableIdx = this.findNextPlayableStepIndex(minStep, 1, maxStep);
+    }
+    const nextTargets = nextPlayableIdx !== -1 ? this.getActiveNotesForStep(nextPlayableIdx) : [];
+
+    this.dom.promptNowLabel.textContent = 'Přehrávám:';
+    this.dom.nextPromptGroup.hidden = false;
+    this.renderChips(this.dom.currentTargetChips, currentTargets, false);
+    this.renderChips(this.dom.nextTargetChips, nextTargets, true);
+
+    this.keyboard.updateLessonHighlights({
+      currentTargets,
+      nextTargets,
+      satisfiedMidis: this.satisfiedMidis,
+    });
   }
 
   stopPlayback() {
-    if (this.playTimer) {
-      clearTimeout(this.playTimer);
-      this.playTimer = null;
+    if (this.schedulerTimer) {
+      clearInterval(this.schedulerTimer);
+      this.schedulerTimer = null;
     }
-    for (const t of this.releaseTimers.values()) {
-      clearTimeout(t);
+    if (this.visualRafId) {
+      cancelAnimationFrame(this.visualRafId);
+      this.visualRafId = null;
     }
-    this.releaseTimers.clear();
+
+    this.scheduledSteps = [];
+    this.visualActiveNotes = [];
+    this.schedulerFinished = false;
+    this.playbackEndTime = null;
+    this.lastVisualStepIndex = -1;
 
     for (const midi of this.playbackPressedMidis) {
       this.keyboard.setKeyPressed(midi, false);
@@ -575,6 +784,7 @@ class MaestroKubaApp {
     this.playbackPressedMidis.clear();
     this.audio.stopAll?.();
     this.midi.stopAllNotes?.();
+    this.staff.setContinuousPlaybackMode(false);
 
     if (this.isPlaying) {
       this.isPlaying = false;
@@ -592,85 +802,6 @@ class MaestroKubaApp {
   updatePlayButtonUI() {
     this.dom.btnPlay.classList.toggle('is-playing', this.isPlaying);
     this.dom.btnPlay.innerHTML = this.isPlaying ? '⏸ Pauza' : '▶ Přehrát';
-  }
-
-  playStepTick() {
-    if (!this.isPlaying) return;
-
-    const step = this.currentSong.steps[this.currentStepIndex];
-    if (!step) {
-      this.stopPlayback();
-      return;
-    }
-
-    this.syncLessonUI();
-
-    const activeNotes = this.getActiveNotesForStep(this.currentStepIndex);
-    const stepBeats = step.beats || 1;
-    const bpm = this.currentSong.bpm || 96;
-    const msPerBeat = (60 / (bpm * this.tempoFactor)) * 1000;
-    const stepMs = Math.max(110, Math.round(stepBeats * msPerBeat));
-
-    const routeToHardwarePiano = Boolean(this.midi.hasActivePianoOutput?.());
-
-    for (const note of activeNotes) {
-      const prevTimer = this.releaseTimers.get(note.midi);
-      if (prevTimer) {
-        clearTimeout(prevTimer);
-        this.releaseTimers.delete(note.midi);
-      }
-
-      const noteBeats = note.beats ?? stepBeats;
-      const noteDurationMs = Math.max(110, Math.round(noteBeats * msPerBeat));
-      const gateMs = Math.max(70, Math.round(noteDurationMs * 0.88));
-      const velocity = note.hand === 'left' ? 76 : 92;
-
-      this.keyboard.setKeyPressed(note.midi, true);
-      this.playbackPressedMidis.add(note.midi);
-
-      if (routeToHardwarePiano) {
-        this.midi.sendNoteOn?.(note.midi, velocity);
-      } else {
-        this.audio.noteOn(note.midi, velocity, 'playback');
-      }
-
-      const relTimer = setTimeout(() => {
-        this.releaseTimers.delete(note.midi);
-        this.keyboard.setKeyPressed(note.midi, false);
-        this.playbackPressedMidis.delete(note.midi);
-        if (routeToHardwarePiano) {
-          this.midi.sendNoteOff?.(note.midi);
-        } else {
-          this.audio.noteOff(note.midi);
-        }
-      }, gateMs);
-
-      this.releaseTimers.set(note.midi, relTimer);
-    }
-
-    this.playTimer = setTimeout(() => {
-      if (!this.isPlaying) return;
-      const { minStep, maxStep } = this.getActiveBounds();
-      const nextIdx = this.currentStepIndex + 1;
-
-      if (nextIdx > maxStep) {
-        if (this.loop.enabled) {
-          this.loop.iterations += 1;
-          this.currentStepIndex = minStep;
-          this.playStepTick();
-        } else {
-          this.stopPlayback();
-          this.dom.completionTitle.textContent = 'Ukázka přehrána!';
-          this.dom.completionSummary.textContent = 'Teď to zkus zahrát sám v režimu Čekat.';
-          this.dom.completionBanner.hidden = false;
-          this.currentStepIndex = minStep;
-          this.syncLessonUI();
-        }
-      } else {
-        this.currentStepIndex = nextIdx;
-        this.playStepTick();
-      }
-    }, stepMs);
   }
 
   // ==========================================================================
@@ -691,6 +822,9 @@ class MaestroKubaApp {
   }
 
   toggleLoop() {
+    const wasPlaying = this.isPlaying;
+    if (wasPlaying) this.stopPlayback();
+
     this.loop.picking = null;
     this.loop.tempA = null;
     this.loop.enabled = !this.loop.enabled;
@@ -702,6 +836,10 @@ class MaestroKubaApp {
 
     this.staff.updateLoopState(this.loop);
     this.syncLessonUI();
+
+    if (wasPlaying) {
+      this.startPlayback();
+    }
   }
 
   toggleLoopPickMode() {
@@ -718,6 +856,9 @@ class MaestroKubaApp {
   }
 
   applyMeasureLoopSelection(changedSide) {
+    const wasPlaying = this.isPlaying;
+    if (wasPlaying) this.stopPlayback();
+
     let fromM = Number(this.dom.loopFromMeasure.value);
     let toM = Number(this.dom.loopToMeasure.value);
 
@@ -740,6 +881,10 @@ class MaestroKubaApp {
     this.jumpIntoActiveBounds();
     this.staff.updateLoopState(this.loop);
     this.syncLessonUI();
+
+    if (wasPlaying) {
+      this.startPlayback();
+    }
   }
 
   handleStaffStepTap(stepIndex) {
@@ -798,6 +943,10 @@ class MaestroKubaApp {
   }
 
   setHandFilter(hand) {
+    const wasPlaying = this.isPlaying;
+    const resumeStep = this.currentStepIndex;
+    if (wasPlaying) this.stopPlayback();
+
     this.handFilter = hand;
     this.dom.handBoth.classList.toggle('is-active', hand === 'both');
     this.dom.handRight.classList.toggle('is-active', hand === 'right');
@@ -811,9 +960,11 @@ class MaestroKubaApp {
       this.currentSong.timeSignature
     );
 
-    if (!this.isPlaying) {
-      const { minStep, maxStep } = this.getActiveBounds();
-      const clampedStart = Math.min(maxStep, Math.max(minStep, this.currentStepIndex));
+    const { minStep, maxStep } = this.getActiveBounds();
+    const clampedStart = Math.min(maxStep, Math.max(minStep, resumeStep));
+    if (wasPlaying) {
+      this.currentStepIndex = clampedStart;
+    } else {
       const validIdx = this.findNextPlayableStepIndex(clampedStart, 1, maxStep);
       const fallbackIdx = this.findNextPlayableStepIndex(minStep, 1, maxStep);
       this.currentStepIndex = validIdx !== -1 ? validIdx : fallbackIdx !== -1 ? fallbackIdx : minStep;
@@ -822,6 +973,10 @@ class MaestroKubaApp {
     this.isFinished = false;
     this.dom.completionBanner.hidden = true;
     this.syncLessonUI();
+
+    if (wasPlaying) {
+      this.startPlayback();
+    }
   }
 
   getActiveNotesForStep(stepIndex) {
