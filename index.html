@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/styles.css?v=5" />
+  <link rel="stylesheet" href="./css/styles.css?v=7" />
 </head>
 <body>
   <div class="app-shell" id="app-shell">
@@ -147,6 +147,28 @@
         <svg id="staff-svg" class="staff-svg" preserveAspectRatio="xMinYMid meet" aria-label="Notová osnova a přehled nadcházejících tónů"></svg>
       </div>
 
+      <!-- Slim Song Scrubber Bar -->
+      <div class="song-scrubber-bar" id="song-scrubber-bar">
+        <span class="scrubber-label" id="scrubber-current">Takt 1</span>
+        <div class="scrubber-track-wrap">
+          <div class="scrubber-track-bg" aria-hidden="true">
+            <div class="scrubber-progress-fill" id="scrubber-progress-fill"></div>
+            <div class="scrubber-loop-range" id="scrubber-loop-range" hidden></div>
+          </div>
+          <input
+            id="song-scrubber"
+            class="song-scrubber"
+            type="range"
+            min="0"
+            max="1"
+            step="1"
+            value="0"
+            aria-label="Posuvník polohy ve skladbě"
+          />
+        </div>
+        <span class="scrubber-label scrubber-label--right" id="scrubber-total">1 takt</span>
+      </div>
+
       <!-- Status Toast Notification (MusicXML Upload / Library Feedback) -->
       <div id="app-toast" class="app-toast" role="status" aria-live="polite" hidden></div>
 
@@ -210,6 +232,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/app.js?v=6"></script>
+  <script type="module" src="./js/app.js?v=7"></script>
 </body>
 </html>

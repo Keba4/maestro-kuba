@@ -40,6 +40,8 @@ class MaestroKubaApp {
     this.visualActiveNotes = []; // { midi, startTime, endTime }
     this.playbackPressedMidis = new Set();
     this.lastVisualStepIndex = -1;
+    this.isScrubbing = false;
+    this.wasPlayingBeforeScrub = false;
     this.toastTimer = null;
 
     // A-B Loop State
@@ -103,6 +105,13 @@ class MaestroKubaApp {
       completionTitle: document.getElementById('completion-title'),
       completionSummary: document.getElementById('completion-summary'),
       btnPlayAgain: document.getElementById('btn-play-again'),
+
+      // Slim Song Scrubber
+      songScrubber: document.getElementById('song-scrubber'),
+      scrubberCurrent: document.getElementById('scrubber-current'),
+      scrubberTotal: document.getElementById('scrubber-total'),
+      scrubberProgressFill: document.getElementById('scrubber-progress-fill'),
+      scrubberLoopRange: document.getElementById('scrubber-loop-range'),
 
       staffSvg: document.getElementById('staff-svg'),
       pianoContainer: document.getElementById('piano-keys'),
@@ -367,6 +376,65 @@ class MaestroKubaApp {
     this.dom.loopFromMeasure.addEventListener('change', () => this.applyMeasureLoopSelection('from'));
     this.dom.loopToMeasure.addEventListener('change', () => this.applyMeasureLoopSelection('to'));
 
+    // Slim Song Scrubber Events
+    if (this.dom.songScrubber) {
+      const beginScrub = () => {
+        if (this.isScrubbing) return;
+        this.isScrubbing = true;
+        this.wasPlayingBeforeScrub = this.isPlaying;
+        if (this.isPlaying) {
+          this.stopPlayback();
+        }
+        this.staff.setContinuousPlaybackMode(true);
+      };
+
+      const commitScrub = () => {
+        if (!this.isScrubbing) return;
+        this.isScrubbing = false;
+        this.staff.setContinuousPlaybackMode(false);
+
+        const resume = this.wasPlayingBeforeScrub;
+        this.wasPlayingBeforeScrub = false;
+
+        if (!resume) {
+          const { maxStep } = this.getActiveBounds();
+          const forward = this.findNextPlayableStepIndex(this.currentStepIndex, 1, maxStep);
+          const backward = this.findNextPlayableStepIndex(this.currentStepIndex, -1, maxStep);
+          if (forward !== -1) this.currentStepIndex = forward;
+          else if (backward !== -1) this.currentStepIndex = backward;
+          this.syncLessonUI(true);
+        } else {
+          this.startPlayback();
+        }
+      };
+
+      this.dom.songScrubber.addEventListener('pointerdown', beginScrub);
+      this.dom.songScrubber.addEventListener('input', (e) => {
+        if (!this.isScrubbing && this.isPlaying) {
+          beginScrub();
+        }
+        const maxIdx = Math.max(0, this.currentSong.steps.length - 1);
+        const targetIdx = Math.min(maxIdx, Math.max(0, Number(e.target.value) || 0));
+
+        if (
+          this.loop.enabled &&
+          (targetIdx < this.loop.startStep || targetIdx > this.loop.endStep)
+        ) {
+          this.loop.enabled = false;
+          this.staff.updateLoopState(this.loop);
+        }
+
+        this.currentStepIndex = targetIdx;
+        this.satisfiedMidis.clear();
+        this.isFinished = false;
+        this.dom.completionBanner.hidden = true;
+        this.syncLessonUI(true);
+      });
+      this.dom.songScrubber.addEventListener('change', commitScrub);
+      this.dom.songScrubber.addEventListener('pointerup', commitScrub);
+      this.dom.songScrubber.addEventListener('pointercancel', commitScrub);
+    }
+
     if (this.dom.btnToggleNoteHints) {
       this.dom.btnToggleNoteHints.addEventListener('click', () => {
         this.showNoteHints = !this.showNoteHints;
@@ -461,6 +529,17 @@ class MaestroKubaApp {
       tempA: null,
       iterations: 0,
     };
+
+    if (this.dom.songScrubber) {
+      const maxIdx = Math.max(1, this.currentSong.steps.length - 1);
+      this.dom.songScrubber.max = String(maxIdx);
+      this.dom.songScrubber.value = '0';
+      const totalM = measures[measures.length - 1] || 1;
+      if (this.dom.scrubberTotal) {
+        const suffix = totalM === 1 ? 'takt' : totalM <= 4 ? 'takty' : 'taktů';
+        this.dom.scrubberTotal.textContent = `${totalM} ${suffix}`;
+      }
+    }
 
     this.populateMeasureSelects(measures, measures[0], defaultToMeasure);
     this.refreshKeyboardRange();
@@ -1148,6 +1227,23 @@ class MaestroKubaApp {
       ? 100
       : Math.round(((this.currentStepIndex - minStep) / span) * 100);
     this.dom.progressFill.style.width = `${Math.min(100, Math.max(0, pct))}%`;
+
+    // Sync slim song scrubber
+    if (this.dom.songScrubber) {
+      const maxIdx = Math.max(1, steps.length - 1);
+      if (!this.isScrubbing) {
+        this.dom.songScrubber.value = String(this.currentStepIndex);
+      }
+      if (this.dom.scrubberCurrent) {
+        this.dom.scrubberCurrent.textContent = `Takt ${currentMeasure}`;
+      }
+      if (this.dom.scrubberProgressFill) {
+        const globalPct = completed
+          ? 100
+          : Math.min(100, Math.max(0, (this.currentStepIndex / maxIdx) * 100));
+        this.dom.scrubberProgressFill.style.width = `${globalPct.toFixed(2)}%`;
+      }
+    }
   }
 
   updateLoopToolbarUI() {
@@ -1169,8 +1265,20 @@ class MaestroKubaApp {
       const repText = this.loop.iterations > 0 ? ` • ${this.loop.iterations}×` : '';
       this.dom.loopSummaryBadge.hidden = false;
       this.dom.loopSummaryBadge.textContent = `Krok ${sA}–${sB}${repText}`;
+
+      if (this.dom.scrubberLoopRange) {
+        const maxIdx = Math.max(1, this.currentSong.steps.length - 1);
+        const leftPct = (this.loop.startStep / maxIdx) * 100;
+        const widthPct = Math.max(1.5, ((this.loop.endStep - this.loop.startStep) / maxIdx) * 100);
+        this.dom.scrubberLoopRange.style.left = `${leftPct.toFixed(2)}%`;
+        this.dom.scrubberLoopRange.style.width = `${Math.min(100 - leftPct, widthPct).toFixed(2)}%`;
+        this.dom.scrubberLoopRange.hidden = false;
+      }
     } else {
       this.dom.loopSummaryBadge.hidden = true;
+      if (this.dom.scrubberLoopRange) {
+        this.dom.scrubberLoopRange.hidden = true;
+      }
     }
   }
 
