@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/styles.css?v=7" />
+  <link rel="stylesheet" href="./css/styles.css?v=8" />
 </head>
 <body>
   <div class="app-shell" id="app-shell">
@@ -88,7 +88,7 @@
         <button id="btn-toggle-labels" class="btn is-active" type="button" title="Zobrazit názvy tónů na klávesách">
           Klávesy
         </button>
-        <button id="btn-toggle-range" class="btn" type="button" title="Přepnout mezi rozsahem skladby a celými 88 klávesami Yamaha P-45">
+        <button id="btn-toggle-range" class="btn" type="button" title="Přepnout mezi pohodlnou šířkou kláves a celými 88 klávesami Yamaha P-45">
           88 kl.
         </button>
         <button id="btn-toggle-sound" class="btn btn-icon is-active" type="button" title="Zvuk koncertního křídla Yamaha C5" aria-label="Přepnout zvuk">
@@ -102,20 +102,9 @@
       </div>
     </header>
 
-    <!-- 2. Middle Sheet Music, Loop A-B Toolbar & Note Timeline Stage -->
+    <!-- 2. Middle Sheet Music, Fixed-Height Loop A-B Toolbar & Scrubber Stage -->
     <main class="lesson-stage" id="lesson-stage">
-      <div class="stage-hud">
-        <div class="prompt-strip" id="prompt-strip">
-          <div class="prompt-group">
-            <span class="prompt-label" id="prompt-now-label">Teď zmáčkni:</span>
-            <div class="target-chips" id="current-target-chips"></div>
-          </div>
-          <div class="prompt-group" id="next-prompt-group">
-            <span class="prompt-label">Příští:</span>
-            <div class="target-chips" id="next-target-chips"></div>
-          </div>
-        </div>
-
+      <div class="stage-hud" id="stage-hud">
         <!-- Loop A-B Controls -->
         <div class="loop-toolbar" role="group" aria-label="Nastavení smyčky Loop A–B">
           <button id="btn-loop-toggle" class="loop-btn" type="button" title="Zapnout nebo vypnout opakování vybraného úseku (Loop)">
@@ -137,13 +126,11 @@
           <span>Takt <strong class="metric-mono" id="metric-measure">1 / 1</strong></span>
           <span class="metric-step-wrap">Krok <strong class="metric-mono" id="metric-step">1 / 1</strong></span>
           <span>Přesnost <strong class="metric-mono" id="metric-accuracy">100 %</strong></span>
-          <div class="progress-track" aria-hidden="true">
-            <div class="progress-fill" id="progress-fill"></div>
-          </div>
         </div>
       </div>
 
       <div class="staff-viewport" id="staff-viewport">
+        <div id="stage-status-pill" class="stage-status-pill" role="status" aria-live="polite" hidden></div>
         <svg id="staff-svg" class="staff-svg" preserveAspectRatio="xMinYMid meet" aria-label="Notová osnova a přehled nadcházejících tónů"></svg>
       </div>
 
@@ -181,10 +168,12 @@
       </div>
     </main>
 
-    <!-- 3. Bottom Interactive Piano Keyboard -->
-    <section class="keyboard-stage" aria-label="Klaviatura piana">
+    <!-- 3. Bottom Interactive Piano Keyboard (Compact Height, Wide Keys with Auto-Follow) -->
+    <section class="keyboard-stage" id="keyboard-stage" aria-label="Klaviatura piana">
       <div class="piano-felt-strip" aria-hidden="true"></div>
-      <div id="piano-keys" class="piano-keys-container"></div>
+      <div id="piano-viewport" class="piano-viewport">
+        <div id="piano-keys" class="piano-keys-container"></div>
+      </div>
     </section>
   </div>
 
@@ -232,6 +221,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/app.js?v=7"></script>
+  <script type="module" src="./js/app.js?v=8"></script>
 </body>
 </html>

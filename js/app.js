@@ -1,8 +1,8 @@
 import { DEMO_SONGS } from './songs.js?v=6';
-import { computeKeyboardRange, midiToNoteInfo } from './music.js?v=6';
+import { computeKeyboardRange, midiToNoteInfo } from './music.js?v=8';
 import { PianoAudio } from './audio.js?v=6';
 import { MidiController } from './midi.js?v=6';
-import { PianoKeyboard } from './piano.js?v=6';
+import { PianoKeyboard } from './piano.js?v=8';
 import { StaffRenderer } from './staff.js?v=6';
 import { parseMusicXmlFile } from './musicxml.js?v=6';
 import {
@@ -93,14 +93,10 @@ class MaestroKubaApp {
       loopSummaryBadge: document.getElementById('loop-summary-badge'),
 
       // Stage HUD
-      promptNowLabel: document.getElementById('prompt-now-label'),
-      currentTargetChips: document.getElementById('current-target-chips'),
-      nextPromptGroup: document.getElementById('next-prompt-group'),
-      nextTargetChips: document.getElementById('next-target-chips'),
+      stageStatusPill: document.getElementById('stage-status-pill'),
       metricMeasure: document.getElementById('metric-measure'),
       metricStep: document.getElementById('metric-step'),
       metricAccuracy: document.getElementById('metric-accuracy'),
-      progressFill: document.getElementById('progress-fill'),
       completionBanner: document.getElementById('completion-banner'),
       completionTitle: document.getElementById('completion-title'),
       completionSummary: document.getElementById('completion-summary'),
@@ -819,6 +815,7 @@ class MaestroKubaApp {
   syncPlaybackStepHUD() {
     this.updateMetricsUI(false);
     this.updateLoopToolbarUI();
+    this.setStageStatusPill(null);
 
     const { minStep, maxStep } = this.getActiveBounds();
     const currentTargets = this.getActiveNotesForStep(this.currentStepIndex);
@@ -828,11 +825,6 @@ class MaestroKubaApp {
       nextPlayableIdx = this.findNextPlayableStepIndex(minStep, 1, maxStep);
     }
     const nextTargets = nextPlayableIdx !== -1 ? this.getActiveNotesForStep(nextPlayableIdx) : [];
-
-    this.dom.promptNowLabel.textContent = 'Přehrávám:';
-    this.dom.nextPromptGroup.hidden = false;
-    this.renderChips(this.dom.currentTargetChips, currentTargets, false);
-    this.renderChips(this.dom.nextTargetChips, nextTargets, true);
 
     this.keyboard.updateLessonHighlights({
       currentTargets,
@@ -1221,13 +1213,6 @@ class MaestroKubaApp {
     this.dom.metricStep.textContent = `${Math.min(steps.length, this.currentStepIndex + 1)} / ${steps.length}`;
     this.dom.metricAccuracy.textContent = `${this.computeAccuracy()} %`;
 
-    const { minStep, maxStep } = this.getActiveBounds();
-    const span = Math.max(1, maxStep - minStep + 1);
-    const pct = completed
-      ? 100
-      : Math.round(((this.currentStepIndex - minStep) / span) * 100);
-    this.dom.progressFill.style.width = `${Math.min(100, Math.max(0, pct))}%`;
-
     // Sync slim song scrubber
     if (this.dom.songScrubber) {
       const maxIdx = Math.max(1, steps.length - 1);
@@ -1282,42 +1267,17 @@ class MaestroKubaApp {
     }
   }
 
-  renderChips(container, notes, isNext = false) {
-    container.innerHTML = '';
-    if (notes.length === 0) {
-      const span = document.createElement('span');
-      span.className = 'note-chip note-chip--next';
-      span.textContent = '—';
-      container.appendChild(span);
+  setStageStatusPill(message, variant = '') {
+    const el = this.dom.stageStatusPill;
+    if (!el) return;
+    if (!message) {
+      el.hidden = true;
+      el.className = 'stage-status-pill';
       return;
     }
-
-    for (const note of notes) {
-      const chip = document.createElement('span');
-      const isDone = !isNext && this.satisfiedMidis.has(note.midi);
-      if (isNext) {
-        chip.className = 'note-chip note-chip--next';
-      } else if (isDone) {
-        chip.className = 'note-chip note-chip--done';
-      } else {
-        chip.className = `note-chip ${note.hand === 'left' ? 'note-chip--lh' : 'note-chip--rh'}`;
-      }
-
-      const handText = note.hand === 'left' ? 'Levá' : 'Pravá';
-      const label = document.createElement('span');
-      label.textContent = `${handText} ${note.name}`;
-      chip.appendChild(label);
-
-      if (note.finger) {
-        const fingerBadge = document.createElement('span');
-        fingerBadge.className = 'note-chip-finger';
-        fingerBadge.title = `Prst ${note.finger}`;
-        fingerBadge.textContent = isDone ? '✓' : String(note.finger);
-        chip.appendChild(fingerBadge);
-      }
-
-      container.appendChild(chip);
-    }
+    el.textContent = message;
+    el.className = variant ? `stage-status-pill is-${variant}` : 'stage-status-pill';
+    el.hidden = false;
   }
 
   syncLessonUI(resetStaffPan = true) {
@@ -1326,21 +1286,16 @@ class MaestroKubaApp {
     this.updateLoopToolbarUI();
 
     if (this.loop.picking) {
-      this.dom.promptNowLabel.textContent = 'Výběr Loopu:';
       const msg =
         this.loop.picking === 'A'
-          ? 'Ťukni v notové osnově na začátek úseku (bod A). Osnovu můžeš posouvat tažením.'
-          : 'Teď ťukni v notové osnově na konec úseku (bod B).';
-      this.dom.currentTargetChips.innerHTML = `<span class="note-chip note-chip--done">${msg}</span>`;
-      this.dom.nextPromptGroup.hidden = true;
+          ? 'Výběr Loopu (1/2): Ťukni v osnově na začátek úseku (bod A)'
+          : 'Výběr Loopu (2/2): Teď ťukni na konec úseku (bod B)';
+      this.setStageStatusPill(msg, 'accent');
       return;
     }
 
     if (this.mode === 'free') {
-      this.dom.promptNowLabel.textContent = 'Volná hra:';
-      this.dom.currentTargetChips.innerHTML =
-        '<span class="note-chip note-chip--next">Hraj libovolné klávesy na pianu nebo na obrazovce</span>';
-      this.dom.nextPromptGroup.hidden = true;
+      this.setStageStatusPill('Volná hra — hraj libovolné klávesy na pianu nebo obrazovce');
       this.keyboard.updateLessonHighlights({
         currentTargets: [],
         nextTargets: [],
@@ -1354,9 +1309,10 @@ class MaestroKubaApp {
 
     if (!anyPlayableInBounds) {
       const handCz = this.handFilter === 'left' ? 'levá ruka' : 'pravá ruka';
-      this.dom.promptNowLabel.textContent = 'Info:';
-      this.dom.currentTargetChips.innerHTML = `<span class="note-chip note-chip--lh">V úseku A–B nemá ${handCz} žádné noty — uprav Loop nebo přepni ruku</span>`;
-      this.dom.nextPromptGroup.hidden = true;
+      this.setStageStatusPill(
+        `V úseku A–B nemá ${handCz} žádné noty — uprav Loop nebo přepni ruku`,
+        'warn'
+      );
       this.keyboard.updateLessonHighlights({
         currentTargets: [],
         nextTargets: [],
@@ -1365,8 +1321,7 @@ class MaestroKubaApp {
       return;
     }
 
-    this.dom.promptNowLabel.textContent = this.isPlaying ? 'Přehrávám:' : 'Teď zmáčkni:';
-    this.dom.nextPromptGroup.hidden = false;
+    this.setStageStatusPill(null);
 
     const currentTargets = this.isFinished ? [] : this.getActiveNotesForStep(this.currentStepIndex);
 
@@ -1377,9 +1332,6 @@ class MaestroKubaApp {
 
     const nextTargets =
       !this.isFinished && nextPlayableIdx !== -1 ? this.getActiveNotesForStep(nextPlayableIdx) : [];
-
-    this.renderChips(this.dom.currentTargetChips, currentTargets, false);
-    this.renderChips(this.dom.nextTargetChips, nextTargets, true);
 
     this.keyboard.updateLessonHighlights({
       currentTargets,

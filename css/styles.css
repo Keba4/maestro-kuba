@@ -386,8 +386,8 @@ body {
   position: relative;
   display: flex;
   flex-direction: column;
-  flex: 1 1 42%;
-  min-height: 185px;
+  flex: 1 1 auto;
+  min-height: 210px;
   background: var(--stage-bg);
   color: var(--stage-ink);
   border-radius: var(--radius-md);
@@ -399,24 +399,51 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 8px 16px;
+  gap: 10px;
+  min-height: 40px;
+  padding: 5px 14px;
   background: var(--stage-bg-header);
   border-bottom: 1px solid hsla(215, 20%, 20%, 0.1);
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
-.prompt-strip {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
+.stage-hud::-webkit-scrollbar {
+  display: none;
 }
 
-.prompt-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+/* Floating Non-Layout-Shifting Contextual Status Pill inside Staff Viewport */
+.stage-status-pill {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 13px;
+  border-radius: 99px;
+  background: hsla(215, 24%, 15%, 0.9);
+  color: var(--text-primary);
+  font-size: 0.79rem;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+  pointer-events: none;
+  z-index: 8;
+}
+
+.stage-status-pill.is-accent {
+  background: hsl(152, 68%, 34%);
+  color: #ffffff;
+}
+
+.stage-status-pill.is-warn {
+  background: hsl(25, 86%, 44%);
+  color: #ffffff;
+}
+
+.stage-status-pill[hidden] {
+  display: none;
 }
 
 .prompt-label {
@@ -853,19 +880,19 @@ body {
 }
 
 /* ==========================================================================
-   3. Bottom Interactive Piano Keyboard Stage
+   3. Bottom Interactive Piano Keyboard Stage (Compact Natural Proportions)
    ========================================================================== */
 
 .keyboard-stage {
   position: relative;
   display: flex;
   flex-direction: column;
-  flex: 0 0 44%;
-  min-height: 210px;
-  max-height: 340px;
+  flex: 0 0 clamp(128px, 26dvh, 174px);
+  min-height: 128px;
+  max-height: 174px;
   background: var(--piano-bed);
   border-radius: var(--radius-md);
-  padding: 6px 8px 10px;
+  padding: 5px 8px 8px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   overflow: hidden;
 }
@@ -880,13 +907,53 @@ body {
   flex-shrink: 0;
 }
 
-.piano-keys-container {
+/* Auto-Following Horizontal Viewport for Wide-Range Songs */
+.piano-viewport {
   position: relative;
   flex: 1;
   width: 100%;
+  overflow: hidden;
+}
+
+.piano-viewport::before,
+.piano-viewport::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 24px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 200ms ease;
+  z-index: 6;
+}
+
+.piano-viewport::before {
+  left: 0;
+  background: linear-gradient(90deg, rgba(10, 14, 20, 0.52), transparent);
+}
+
+.piano-viewport::after {
+  right: 0;
+  background: linear-gradient(270deg, rgba(10, 14, 20, 0.52), transparent);
+}
+
+.piano-viewport.has-scroll-left::before {
+  opacity: 1;
+}
+
+.piano-viewport.has-scroll-right::after {
+  opacity: 1;
+}
+
+.piano-keys-container {
+  position: relative;
+  height: 100%;
+  width: 100%;
   display: flex;
   touch-action: none;
-  overflow: hidden;
+  will-change: transform;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* White Keys */
@@ -896,16 +963,16 @@ body {
   height: 100%;
   margin: 0 1px;
   background: linear-gradient(180deg, var(--key-white-top) 0%, var(--key-white-bottom) 92%, var(--key-white-lip) 100%);
-  border-radius: 0 0 7px 7px;
+  border-radius: 0 0 6px 6px;
   box-shadow:
-    inset 0 -5px 0 hsla(35, 18%, 74%, 0.9),
+    inset 0 -4px 0 hsla(35, 18%, 74%, 0.9),
     0 3px 6px rgba(0, 0, 0, 0.45);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: flex-end;
-  padding-bottom: 10px;
-  gap: 5px;
+  padding-bottom: 7px;
+  gap: 3px;
   cursor: pointer;
   z-index: 1;
   transition: transform 65ms ease, background 90ms ease, box-shadow 65ms ease;
@@ -923,19 +990,19 @@ body {
 .piano-key--black {
   position: absolute;
   top: 0;
-  height: 61%;
+  height: 58%;
   background: linear-gradient(180deg, var(--key-black-top) 0%, var(--key-black-bottom) 88%, hsl(215, 22%, 6%) 100%);
   border-radius: 0 0 5px 5px;
   box-shadow:
-    inset 0 -5px 0 hsla(215, 10%, 26%, 0.45),
+    inset 0 -4px 0 hsla(215, 10%, 26%, 0.45),
     inset 1px 0 0 hsla(215, 15%, 40%, 0.2),
-    0 5px 9px rgba(0, 0, 0, 0.65);
+    0 4px 8px rgba(0, 0, 0, 0.65);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: flex-end;
-  padding-bottom: 8px;
-  gap: 4px;
+  padding-bottom: 6px;
+  gap: 3px;
   cursor: pointer;
   z-index: 3;
   transition: transform 65ms ease, background 90ms ease, box-shadow 65ms ease;
@@ -1244,9 +1311,12 @@ body {
     gap: 6px;
   }
   .stage-hud {
-    padding: 5px 12px;
+    padding: 4px 10px;
+    min-height: 36px;
   }
   .keyboard-stage {
-    min-height: 175px;
+    flex: 0 0 132px;
+    min-height: 118px;
+    max-height: 146px;
   }
 }
